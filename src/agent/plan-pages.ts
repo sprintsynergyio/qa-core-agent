@@ -509,7 +509,7 @@ export async function planAcrossPages(opts: {
     for (const d of cross.dropped) {
       const keptOn = d.duplicateOf.reachedBy?.pageUrl ?? d.duplicateOf.pageUrl ?? pg.url;
       const droppedOn = d.scenario.reachedBy?.pageUrl ?? d.scenario.pageUrl ?? pg.url;
-      onMessage(d.basis.kind === 'evidence'
+      onMessage(d.basis.kind === 'evidence' || d.basis.kind === 'flow'
         ? `Rejected cross-page duplicate: "${d.scenario.name}" on ${droppedOn} (${crossPageBasisText(d.basis)}, as "${d.duplicateOf.name}" kept on ${keptOn})`
         : `Rejected cross-page duplicate: "${d.scenario.name}" on ${droppedOn} (${crossPageBasisText(d.basis)} as the scenario kept on ${keptOn})`);
     }
