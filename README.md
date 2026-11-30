@@ -6,6 +6,10 @@ QA-Core is an AI agent that opens a real browser, explores your app, reviews its
 
 Built on [Claude](https://www.anthropic.com/) by Anthropic. Drives [Playwright](https://playwright.dev/).
 
+[![Follow on X](https://img.shields.io/badge/X-@sprintsynergyhq-000000)](https://x.com/sprintsynergyhq)
+
+Daily notes on Playwright testing and AI-written test suites: [@sprintsynergyhq](https://x.com/sprintsynergyhq)
+
 ## Table of contents
 
 1. [What it does](#what-it-does)
