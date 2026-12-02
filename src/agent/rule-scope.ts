@@ -137,3 +137,26 @@ export function pageScopeMismatchReason(ruleText: string, page: PlannedPageEvide
   const names = places.map((p) => p.label).join(' or ');
   return `the rule names ${names} and this scenario is planned on ${pathOf(page.url)}, which does not carry it by page evidence`;
 }
+
+/**
+ * The flows a scenario's own name says it runs ("rejected registration with
+ * an already-used email" runs the registration form): every place of the
+ * table but the home page that the name reaches by its phrase or by one of
+ * the feature's tokens as a whole word. A word match on the plan's own
+ * name, never an exact string (standing rule 1). Exported for the planner
+ * and the smoke (invariant 92).
+ */
+export function flowsNamedBy(scenarioName: string): Array<{ label: string; feature: string }> {
+  const out: Array<{ label: string; feature: string }> = [];
+  for (const p of PLACES) {
+    if (p.feature === null) continue;
+    if (nameReaches({ label: p.label, feature: p.feature }, scenarioName)) out.push({ label: p.label, feature: p.feature });
+  }
+  return out;
+}
+
+/** Whether a page carries a named flow by its path segments (or h1 when given). Exported for the planner (invariant 92). */
+export function pageCarriesFlow(flow: { feature: string }, page: PlannedPageEvidence): boolean {
+  return carries(flow, page);
+}
+

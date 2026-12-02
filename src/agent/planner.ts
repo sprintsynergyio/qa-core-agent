@@ -8,7 +8,7 @@ import { citationMismatchReason, scenarioNameKey, REJECTION_RULE_RE } from './ru
 import type { ReachAction } from './discovery.js';
 import { samePage } from './planned-page.js';
 import { FORGOT_FLOW_RE } from './unique-data.js';
-import { pageScopeMismatchReason, type PlannedPageEvidence } from './rule-scope.js';
+import { flowsNamedBy, pageCarriesFlow, pageScopeMismatchReason, type PlannedPageEvidence } from './rule-scope.js';
 import { claimsIn } from './claim-evidence.js';
 
 /**
@@ -1802,7 +1802,8 @@ function sameRuleSet(a: PlannedScenario, b: PlannedScenario): string[] | null {
 export type CrossPageBasis =
   | { kind: 'name' }
   | { kind: 'overlap'; overlap: number; ruleIds: string[] }
-  | { kind: 'evidence'; overlap: number; ruleIds: string[]; feature: string; page: string };
+  | { kind: 'evidence'; overlap: number; ruleIds: string[]; feature: string; page: string }
+  | { kind: 'flow'; overlap: number; flow: string; keptPage: string; droppedPage: string; keptRuleIds: string[]; droppedRuleIds: string[] };
 
 /** Whether a page carries a feature by page evidence; given by the caller (planAcrossPages builds it from its targets). */
 export type CarriesFeature = (url: string, feature: string) => boolean;
@@ -1830,6 +1831,51 @@ function crossPageDuplicate(s: PlannedScenario, e: PlannedScenario, evidence?: {
   return null;
 }
 
+/**
+ * Two scenarios that differ only by a cited rule or two are one when the
+ * flow their names name decides the page (invariant 92). The owner's
+ * plan-only check of Nov 27 (run d8d37a) planned "rejected registration with
+ * an already-used email" on /auth/login citing R11 and R12, beside "rejected
+ * registration with an already-used email address" on /auth/register citing
+ * R11. The overlap rule needs identical rule sets, so both stayed, and the
+ * copy on the login page cited a registration rule it could not exercise.
+ * Now: the same feature and category, names that overlap by at least 0.75,
+ * rule sets where one is a strict non-empty subset of the other, and a flow
+ * both names name (flowsNamedBy) that exactly one of the two pages carries
+ * by its path. The copy on the page that carries the flow is kept, whichever
+ * page was planned first; a rule only the dropped copy cited is left to the
+ * placement pass and to coverage, never moved silently onto the kept copy.
+ * Identical rule sets stay with the overlap rule, unchanged.
+ */
+function flowDuplicate(s: PlannedScenario, sPage: string, e: PlannedScenario, ePage: string): CrossPageBasis | null {
+  if ((s.feature ?? '').toLowerCase() !== (e.feature ?? '').toLowerCase() || s.category !== e.category) return null;
+  const rs = new Set(s.ruleIds ?? []);
+  const re = new Set(e.ruleIds ?? []);
+  if (rs.size === 0 || re.size === 0 || rs.size === re.size) return null;
+  const [small, large] = rs.size < re.size ? [rs, re] : [re, rs];
+  if (![...small].every((id) => large.has(id))) return null;
+  const overlap = nameOverlap(s.name, e.name);
+  if (overlap < CROSS_PAGE_NAME_OVERLAP) return null;
+  const eFlows = new Set(flowsNamedBy(e.name).map((f) => f.label));
+  for (const flow of flowsNamedBy(s.name)) {
+    if (!eFlows.has(flow.label)) continue;
+    const sCarries = pageCarriesFlow(flow, { url: sPage });
+    const eCarries = pageCarriesFlow(flow, { url: ePage });
+    if (sCarries === eCarries) continue;
+    const [kept, dropped, keptPage, droppedPage] = sCarries ? [s, e, sPage, ePage] : [e, s, ePage, sPage];
+    return {
+      kind: 'flow',
+      overlap,
+      flow: flow.label,
+      keptPage,
+      droppedPage,
+      keptRuleIds: [...new Set(kept.ruleIds ?? [])].sort(),
+      droppedRuleIds: [...new Set(dropped.ruleIds ?? [])].sort(),
+    };
+  }
+  return null;
+}
+
 /** The path of a URL for a line, or the URL when it does not parse. */
 function pathForLine(url: string): string {
   try { return new URL(url).pathname || '/'; } catch { return url; }
@@ -1839,6 +1885,11 @@ function pathForLine(url: string): string {
 export function crossPageBasisText(basis: CrossPageBasis): string {
   if (basis.kind === 'name') return 'same feature, category and intent';
   if (basis.kind === 'overlap') return `same feature, category and rules ${basis.ruleIds.join(', ')}, names overlap ${basis.overlap.toFixed(2)}`;
+  if (basis.kind === 'flow') {
+    const lost = basis.droppedRuleIds.filter((id) => !basis.keptRuleIds.includes(id));
+    const lostText = lost.length ? `; ${lost.join(', ')} not carried over` : '';
+    return `same feature and category, rules ${basis.droppedRuleIds.join(', ')} against ${basis.keptRuleIds.join(', ')}, names overlap ${basis.overlap.toFixed(2)}, and both names name ${basis.flow}, which ${pathForLine(basis.keptPage)} carries and ${pathForLine(basis.droppedPage)} does not${lostText}`;
+  }
   return `same feature, category and rules ${basis.ruleIds.join(', ')}, and ${pathForLine(basis.page)} does not carry ${basis.feature} by page evidence, names overlap ${basis.overlap.toFixed(2)}`;
 }
 
@@ -1888,6 +1939,26 @@ export function dedupeAcrossPages(
     let idx = all.findIndex((e) => crossPageKey(e) === crossPageKey(s));
     if (idx < 0) idx = all.findIndex((e) => onOtherPage(e) && crossPageDuplicate(s, e) !== null);
     if (idx < 0 && evidence) idx = all.findIndex((e) => onOtherPage(e) && crossPageDuplicate(s, e, evidence) !== null);
+    // The flow rule last, other pages only (invariant 92).
+    const pageOf = (e: PlannedScenario): string => e.reachedBy?.pageUrl ?? e.pageUrl ?? page.url;
+    let flowIdx = -1;
+    let flowBasis: CrossPageBasis | null = null;
+    if (idx < 0) {
+      flowIdx = all.findIndex((e) => onOtherPage(e) && flowDuplicate(s, page.url, e, pageOf(e)) !== null);
+      if (flowIdx >= 0) flowBasis = flowDuplicate(s, page.url, all[flowIdx]!, pageOf(all[flowIdx]!));
+    }
+    if (flowBasis && flowBasis.kind === 'flow') {
+      const e = all[flowIdx]!;
+      if (flowBasis.keptPage === page.url) {
+        dropped.push({ scenario: e, duplicateOf: s, basis: flowBasis });
+        all.splice(flowIdx, 1);
+        all.push(s);
+        fromIncoming.add(s);
+      } else {
+        dropped.push({ scenario: s, duplicateOf: e, basis: flowBasis });
+      }
+      continue;
+    }
     const basis = idx < 0 ? null : crossPageDuplicate(s, all[idx]!, onOtherPage(all[idx]!) ? evidence : undefined);
     if (idx < 0 || !basis) {
       all.push(s);
