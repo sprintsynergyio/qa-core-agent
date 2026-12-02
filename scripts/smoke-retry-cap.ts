@@ -88,7 +88,9 @@ check('D1. begin_scenario succeeds after a finding', begin2.ok === true);
 check('D2. block is lifted', ctx._blockUntilNewScenario === false);
 check('D3. failure counts are NOT wiped by begin_scenario (they survive restarts)', ctx._assertFailures.size === trippedSig && trippedSig >= 1);
 // The negative scenario asserts the real visible failure state — this passes.
-const realAssert = await runTool(ctx, { name: 'assert', input: { type: 'toBeVisible', intent: 'failure alert', role: 'alert' } });
+// The failure message by its own text: a nameless alert role would also match a
+// success alert, which RULE 11 refuses in a negative scenario (invariant 93).
+const realAssert = await runTool(ctx, { name: 'assert', input: { type: 'toBeVisible', intent: 'failure alert', text: 'Registration failed: email already in use' } });
 check('D4. a real, observable assertion still passes normally', realAssert.ok === true, JSON.stringify(realAssert));
 const endD = await runTool(ctx, { name: 'end_scenario', input: {} });
 check('D4a. end_scenario accepts the scenario', endD.ok === true, endD.error);

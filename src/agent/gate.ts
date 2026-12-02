@@ -83,6 +83,16 @@ import { chosenOrTypedValueForPattern } from './all-items.js';
  *           the visible error element, aria-invalid="true", or a class the
  *           page adds only after the submit. Also applied in-run at assert
  *           time (tools.ts).
+ *   RULE 11: A negative's failure check names one element. In a negative or
+ *           edge scenario, a toBeVisible or a toHaveCount of at least 1 on a
+ *           css selector list, on a bare .alert class, or on a nameless
+ *           alert role passes when the success message shows, since a list
+ *           passes when any one part matches and Bootstrap puts .alert (and
+ *           pages put role="alert") on every alert (run 535b25, the contact
+ *           empty-message negative: its list held .alert, which the success
+ *           message "alert alert-success" carries). The steer: the one
+ *           element that shows the failure. Also applied in-run at assert
+ *           time (tools.ts).
  *   RULE 5: Unused captures are stripped. A capture whose varName no
  *           assert_compare ever reads is dead weight the Critic flags every
  *           run; nothing can reference it later (assert_compare is the only
@@ -103,7 +113,7 @@ import { chosenOrTypedValueForPattern } from './all-items.js';
  */
 
 export interface GateViolation {
-  rule: 1 | 3 | 4 | 6 | 7 | 8 | 9 | 10;
+  rule: 1 | 3 | 4 | 6 | 7 | 8 | 9 | 10 | 11;
   stepIndex: number;
   detail: string;
 }
@@ -203,6 +213,12 @@ export function runGate(scenario: Scenario, opts: { knownNames?: Iterable<string
     if (step.kind === 'assert') {
       const r10 = frameworkStateClassReason(step.assertion);
       if (r10) violations.push({ rule: 10, stepIndex: i, detail: `step ${i + 1}: ${r10}` });
+    }
+
+    // RULE 11: a negative's failure check that also matches the success message.
+    if (step.kind === 'assert') {
+      const r11 = looseFailureCheckReason(step.assertion, scenario.category);
+      if (r11) violations.push({ rule: 11, stepIndex: i, detail: `step ${i + 1}: ${r11}` });
     }
 
     // RULE 9: a counter captured as an element count (see counterCountCaptureReason).
@@ -535,6 +551,7 @@ export function gateRuleLabel(rule: GateViolation['rule']): string {
     case 8: return 'RULE 8 (price in locator name)';
     case 9: return 'RULE 9 (counter read as an element count)';
     case 10: return 'RULE 10 (framework state class)';
+    case 11: return 'RULE 11 (failure check also matches success)';
   }
 }
 
@@ -549,6 +566,7 @@ export function gateBrokenReason(rule: GateViolation['rule']): string {
     case 8: return 'locator name carries a price';
     case 9: return 'counter captured as an element count';
     case 10: return 'framework state class asserted as a failure signal';
+    case 11: return 'failure check also matches the success message';
   }
 }
 
@@ -585,6 +603,76 @@ export function frameworkStateClassReason(a: Assertion): string | null {
   if (!hit) return null;
   const shown = a.pattern ? `/${a.pattern}/` : JSON.stringify(a.value);
   return `the class check ${shown} matches "${hit}", a class the form library sets while the page is built, before any submit, so the check passes whatever the page does; ${FRAMEWORK_STATE_CLASS_STEER}`;
+}
+
+/* ─────────────── RULE 11: a negative's failure check names one element ─────────────── */
+
+/** The steer every RULE 11 rejection carries. */
+export const LOOSE_FAILURE_CHECK_STEER = 'name the one element that shows this failure: its test id (for example [data-test="message-error"]), a role with its name, or a class only the failure carries (.alert-danger, .invalid-feedback)';
+
+/**
+ * The top-level parts of a css selector list: split on commas outside
+ * brackets, parentheses and quotes. A selector with no list is one part.
+ */
+export function selectorListParts(css: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let quote: string | null = null;
+  let cur = '';
+  for (const ch of css) {
+    if (quote) { cur += ch; if (ch === quote) quote = null; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
+    if (ch === '[' || ch === '(') depth++;
+    if (ch === ']' || ch === ')') depth = Math.max(0, depth - 1);
+    if (ch === ',' && depth === 0) { parts.push(cur.trim()); cur = ''; continue; }
+    cur += ch;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+/**
+ * True when a selector part's last compound carries the bare `alert` class
+ * with no `alert-<kind>` class beside it (`.alert`, `div.alert.mt-3`), the
+ * class Bootstrap puts on every alert, success and error alike. Attribute
+ * values and quoted text are not read.
+ */
+function bareAlertClass(part: string): boolean {
+  const noStrings = part.replace(/"[^"]*"|'[^']*'/g, '""').replace(/\[[^\]]*\]/g, '[]');
+  const last = noStrings.split(/[\s>~+]+/).filter(Boolean).pop() ?? '';
+  const classes = [...last.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]!.toLowerCase());
+  return classes.includes('alert') && !classes.some((c) => c.startsWith('alert-'));
+}
+
+/**
+ * RULE 11 reason for an assertion, or null. Only a negative or edge
+ * scenario is judged, and only a presence check (toBeVisible, or a
+ * toHaveCount of at least 1): a text check carries the message that tells
+ * success from failure. Judged on the recorded locator only, never on model
+ * text (standing rule 1).
+ */
+export function looseFailureCheckReason(a: Assertion, category: Scenario['category'] | undefined): string | null {
+  if (category !== 'negative' && category !== 'edge') return null;
+  const presence = a.type === 'toBeVisible' || (a.type === 'toHaveCount' && a.count >= 1);
+  if (!presence) return null;
+  const t = a.target;
+  if (t.level === 'role') {
+    const arg = t.arg as { role?: string; name?: string };
+    if (String(arg.role ?? '').toLowerCase() === 'alert' && !String(arg.name ?? '').trim()) {
+      return `a nameless alert role is every alert on the page, the success message included, so this check passes when the page accepts what it should reject; ${LOOSE_FAILURE_CHECK_STEER}`;
+    }
+    return null;
+  }
+  if (t.level !== 'css') return null;
+  const css = String(t.arg);
+  const parts = selectorListParts(css);
+  if (parts.length > 1) {
+    return `the selector lists ${parts.length} alternatives (${parts.join(' | ')}), and a list passes when any one of them is shown, so this check cannot say which message appeared and may pass on the success message; ${LOOSE_FAILURE_CHECK_STEER}`;
+  }
+  if (bareAlertClass(css)) {
+    return `".alert" is on every Bootstrap alert, the success message included, so this check passes when the page accepts what it should reject; ${LOOSE_FAILURE_CHECK_STEER}`;
+  }
+  return null;
 }
 
 /* ─────────────────── RULE 7: literal catalogue values ─────────────────── */
