@@ -9,7 +9,7 @@ import type { Assertion, Scenario, SelectorRecord, TraceStep, CaptureSource, Com
 import { baseLocator } from './replay.js';
 import { detectUniqueField, generateUnique, isEmailField } from './unique-data.js';
 import { claimGaps, gapText, type ClaimGap } from './claim-evidence.js';
-import { runGate, gateRuleLabel, gateBrokenReason, frameworkStateClassReason, catalogueLiteralReason, selectorLiteralReason, counterLiteralReason, counterCountCaptureReason, generatedIdReason, fragileCompareReason, fragileAssertReason, priceInNameReason, isCounterSelector, type GateViolation } from './gate.js';
+import { runGate, gateRuleLabel, gateBrokenReason, frameworkStateClassReason, looseFailureCheckReason, catalogueLiteralReason, selectorLiteralReason, counterLiteralReason, counterCountCaptureReason, generatedIdReason, fragileCompareReason, fragileAssertReason, priceInNameReason, isCounterSelector, type GateViolation } from './gate.js';
 import { ABSENT_COUNTER_GRACE_MS, readCounterText } from './absent-counter.js';
 import { COMPARE_RELATION_WORDS } from './critic.js';
 import { captureActualState } from './actual-state.js';
@@ -3246,6 +3246,22 @@ async function assertWithRetryCap(ctx: ToolContext, input: AssertionInput): Prom
       const shape = { type: input.type, target: assertHint, text: String(input.text ?? ''), attribute: String(input.attribute ?? ''), value: String(input.value ?? '') } as unknown as Assertion;
       const recordGate = recordTimeGateError('assert', assertHint, { shape, knownDynamic });
       if (recordGate) return { ok: false, error: recordGate };
+      // RULE 11 at record time: a negative's presence check on a selector
+      // list, a bare .alert or a nameless alert role also passes on the
+      // success message (run 535b25). Refused before the probe, nothing
+      // recorded.
+      if (ctx.current && (input.type === 'toBeVisible' || input.type === 'toHaveCount')) {
+        const count = input.type === 'toHaveCount' ? Number(input.atLeast ?? input.count ?? 0) : 0;
+        // A role hint is judged on the label the model gave, never the intent
+        // hintRecord borrows as a name: the intent is not the page's text.
+        const roleOnly = assertHint.level === 'role' && !input.testid && !input.css;
+        const target11 = roleOnly ? { ...assertHint, arg: { role: String(input.role ?? ''), ...(input.label ? { name: String(input.label) } : {}) } } : assertHint;
+        const shape11 = (input.type === 'toBeVisible'
+          ? { type: 'toBeVisible', target: target11 }
+          : { type: 'toHaveCount', target: target11, count, ...(input.atLeast != null ? { atLeast: true } : {}) }) as Assertion;
+        const r11 = looseFailureCheckReason(shape11, ctx.current.category);
+        if (r11) return { ok: false, error: `${gateRuleLabel(11)} rejected this assertion: ${r11}.` };
+      }
     }
   }
   const sig = assertionSignature(input);

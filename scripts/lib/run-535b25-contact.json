@@ -1,0 +1,436 @@
+{
+ "source": "run 20261202T131112Z-535b25 (run 11), report.scenarios with feature contact, as recorded",
+ "scenarios": [
+  {
+   "name": "submitted contact form with valid email and non-empty message",
+   "category": "happy",
+   "feature": "contact",
+   "steps": [
+    {
+     "kind": "navigate",
+     "url": "http://localhost:4200/contact"
+    },
+    {
+     "kind": "fill",
+     "target": {
+      "level": "role",
+      "arg": {
+       "role": "textbox",
+       "name": "first name"
+      },
+      "intent": "first name input",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[0]>div[0]>div[0]>input#first_name[0]"
+     },
+     "value": "Alice"
+    },
+    {
+     "kind": "fill",
+     "target": {
+      "level": "role",
+      "arg": {
+       "role": "textbox",
+       "name": "last name"
+      },
+      "intent": "last name input",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[0]>div[1]>div[0]>input#last_name[0]"
+     },
+     "value": "Walker"
+    },
+    {
+     "kind": "fill",
+     "target": {
+      "level": "role",
+      "arg": {
+       "role": "textbox",
+       "name": "email"
+      },
+      "intent": "email input",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[0]>div[2]>input#email[0]"
+     },
+     "value": "alice.walker@example.com"
+    },
+    {
+     "kind": "select_option",
+     "target": {
+      "level": "role",
+      "arg": {
+       "role": "combobox",
+       "name": "subject"
+      },
+      "intent": "subject select",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[1]>div[0]>div[0]>select#subject[0]"
+     },
+     "by": "value",
+     "option": "warranty",
+     "label": "Warranty"
+    },
+    {
+     "kind": "fill",
+     "target": {
+      "level": "css",
+      "arg": "[data-test=\"message\"]",
+      "intent": "message textarea",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[1]>div[1]>div[0]>textarea#message[0]"
+     },
+     "value": "Hello, I need help with the warranty on a product I purchased recently."
+    },
+    {
+     "kind": "click",
+     "target": {
+      "level": "css",
+      "arg": "[data-test=\"contact-submit\"]",
+      "intent": "contact submit",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[1]>div[3]>input[0]"
+     }
+    },
+    {
+     "kind": "assert",
+     "name": "contact form first name input after submit is hidden",
+     "assertion": {
+      "type": "toBeHidden",
+      "target": {
+       "level": "css",
+       "arg": "[data-test=\"first-name\"]",
+       "intent": "contact form first name input after submit"
+      },
+      "timeout": 10000
+     }
+    },
+    {
+     "kind": "assert",
+     "name": "contact form success alert is visible",
+     "assertion": {
+      "type": "toBeVisible",
+      "target": {
+       "level": "role",
+       "arg": {
+        "role": "alert"
+       },
+       "intent": "contact form success alert",
+       "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>div[0]"
+      },
+      "timeout": 10000
+     }
+    }
+   ],
+   "consoleErrors": [
+    {
+     "kind": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+     "kind": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+     "kind": "error",
+     "text": "ERROR {message: Unauthorized}"
+    },
+    {
+     "kind": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+     "kind": "warning",
+     "text": "The resource http://localhost:4200/assets/img/barn-2400x1600.avif was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intenti"
+    },
+    {
+     "kind": "warning",
+     "text": "The resource http://localhost:4200/assets/img/barn-2400x1600.avif was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intenti"
+    }
+   ],
+   "networkErrors": [
+    {
+     "status": 401,
+     "url": "http://localhost:8091/users/me"
+    },
+    {
+     "status": 401,
+     "url": "http://localhost:8091/users/me"
+    },
+    {
+     "status": 401,
+     "url": "http://localhost:8091/users/me"
+    }
+   ]
+  },
+  {
+   "name": "rejected submission when message field was empty and showed validation message",
+   "category": "negative",
+   "feature": "contact",
+   "steps": [
+    {
+     "kind": "navigate",
+     "url": "http://localhost:4200/contact"
+    },
+    {
+     "kind": "fill",
+     "target": {
+      "level": "role",
+      "arg": {
+       "role": "textbox",
+       "name": "first name"
+      },
+      "intent": "first name input",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[0]>div[0]>div[0]>input#first_name[0]"
+     },
+     "value": "Alice"
+    },
+    {
+     "kind": "fill",
+     "target": {
+      "level": "role",
+      "arg": {
+       "role": "textbox",
+       "name": "last name"
+      },
+      "intent": "last name input",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[0]>div[1]>div[0]>input#last_name[0]"
+     },
+     "value": "Walker"
+    },
+    {
+     "kind": "fill",
+     "target": {
+      "level": "role",
+      "arg": {
+       "role": "textbox",
+       "name": "email"
+      },
+      "intent": "email input",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[0]>div[2]>input#email[0]"
+     },
+     "value": "alice.walker@example.com"
+    },
+    {
+     "kind": "select_option",
+     "target": {
+      "level": "role",
+      "arg": {
+       "role": "combobox",
+       "name": "subject"
+      },
+      "intent": "subject select",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[1]>div[0]>div[0]>select#subject[0]"
+     },
+     "by": "value",
+     "option": "warranty",
+     "label": "Warranty"
+    },
+    {
+     "kind": "click",
+     "target": {
+      "level": "css",
+      "arg": "[data-test=\"contact-submit\"]",
+      "intent": "contact submit",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[1]>div[3]>input[0]"
+     }
+    },
+    {
+     "kind": "assert",
+     "name": "message validation error is visible",
+     "assertion": {
+      "type": "toBeVisible",
+      "target": {
+       "level": "css",
+       "arg": "[data-test='message-help'], .alert, .invalid-feedback, [data-test*='error']",
+       "intent": "message validation error",
+       "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[1]>div[1]>div#message_alert[1]"
+      },
+      "timeout": 10000
+     }
+    }
+   ],
+   "consoleErrors": [
+    {
+     "kind": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+     "kind": "error",
+     "text": "ERROR {message: Unauthorized}"
+    },
+    {
+     "kind": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+     "kind": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+     "kind": "warning",
+     "text": "The resource http://localhost:4200/assets/img/barn-2400x1600.avif was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intenti"
+    }
+   ],
+   "networkErrors": [
+    {
+     "status": 401,
+     "url": "http://localhost:8091/users/me"
+    },
+    {
+     "status": 401,
+     "url": "http://localhost:8091/users/me"
+    },
+    {
+     "status": 401,
+     "url": "http://localhost:8091/users/me"
+    }
+   ],
+   "ruleIds": [
+    "R13"
+   ]
+  },
+  {
+   "name": "rejected an email address without an @ sign",
+   "category": "negative",
+   "feature": "contact",
+   "steps": [
+    {
+     "kind": "navigate",
+     "url": "http://localhost:4200/contact"
+    },
+    {
+     "kind": "fill",
+     "target": {
+      "level": "role",
+      "arg": {
+       "role": "textbox",
+       "name": "first name"
+      },
+      "intent": "first name input",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[0]>div[0]>div[0]>input#first_name[0]"
+     },
+     "value": "Alice"
+    },
+    {
+     "kind": "fill",
+     "target": {
+      "level": "role",
+      "arg": {
+       "role": "textbox",
+       "name": "last name"
+      },
+      "intent": "last name input",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[0]>div[1]>div[0]>input#last_name[0]"
+     },
+     "value": "Walker"
+    },
+    {
+     "kind": "fill",
+     "target": {
+      "level": "role",
+      "arg": {
+       "role": "textbox",
+       "name": "email"
+      },
+      "intent": "email input",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[0]>div[2]>input#email[0]"
+     },
+     "value": "invalid-email-no-at"
+    },
+    {
+     "kind": "select_option",
+     "target": {
+      "level": "role",
+      "arg": {
+       "role": "combobox",
+       "name": "subject"
+      },
+      "intent": "subject select",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[1]>div[0]>div[0]>select#subject[0]"
+     },
+     "by": "value",
+     "option": "warranty",
+     "label": "Warranty"
+    },
+    {
+     "kind": "fill",
+     "target": {
+      "level": "css",
+      "arg": "[data-test=\"message\"]",
+      "intent": "message textarea",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[1]>div[1]>div[0]>textarea#message[0]"
+     },
+     "value": "Hello, I need help with the warranty on a product."
+    },
+    {
+     "kind": "click",
+     "target": {
+      "level": "css",
+      "arg": "[data-test=\"contact-submit\"]",
+      "intent": "contact submit",
+      "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[1]>div[3]>input[0]"
+     }
+    },
+    {
+     "kind": "assert",
+     "name": "email input still visible after failed submit is visible",
+     "assertion": {
+      "type": "toBeVisible",
+      "target": {
+       "level": "css",
+       "arg": "[data-test=\"email\"]",
+       "intent": "email input still visible after failed submit",
+       "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[0]>div[2]>input#email[0]"
+      },
+      "timeout": 10000
+     }
+    },
+    {
+     "kind": "assert",
+     "name": "email validation error alert is visible",
+     "assertion": {
+      "type": "toBeVisible",
+      "target": {
+       "level": "css",
+       "arg": "[data-test=\"email-error\"]",
+       "intent": "email validation error alert",
+       "elementKey": "|html[0]>body[0]>app-root[0]>div[1]>app-contact[0]>div[0]>div[0]>div[0]>form[0]>div[0]>div[0]>div[2]>div#email_alert[0]"
+      },
+      "timeout": 10000
+     }
+    }
+   ],
+   "consoleErrors": [
+    {
+     "kind": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+     "kind": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+     "kind": "error",
+     "text": "ERROR {message: Unauthorized}"
+    },
+    {
+     "kind": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+     "kind": "warning",
+     "text": "The resource http://localhost:4200/assets/img/barn-2400x1600.avif was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intenti"
+    }
+   ],
+   "networkErrors": [
+    {
+     "status": 401,
+     "url": "http://localhost:8091/users/me"
+    },
+    {
+     "status": 401,
+     "url": "http://localhost:8091/users/me"
+    },
+    {
+     "status": 401,
+     "url": "http://localhost:8091/users/me"
+    }
+   ],
+   "ruleIds": [
+    "R14"
+   ]
+  }
+ ]
+}

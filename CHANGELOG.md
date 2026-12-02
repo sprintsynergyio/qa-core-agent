@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A negative test can no longer check for an error with a selector that also matches the success message. Run 11 shipped an empty-message contact test whose check listed `.alert` among four alternatives; the site's success message carries `.alert`, so the test would have passed had the site accepted an empty message. The gate and the assert tool now refuse, in a negative or edge test, a presence check on a selector list, a bare `.alert` or a nameless alert role, and ask for the one element that shows the failure. `smoke-loose-failure-check` locks it.
 - A registration test planned on the login page beside its copy on the registration page is now one test. The two differed only by an extra rule on the login copy, so the duplicate check kept both, and the login copy cited a registration rule it could not exercise. The copy on the page that carries the flow its name names is kept; the dropped copy's extra rule is not moved onto it. Seen in the plan-only check of Nov 27; `smoke-flow-dedup` locks it.
 - The login probe now says when robots.txt is the reason a page behind the sign-in was not opened, and names the rule. It used to list such pages as "not opened" with no reason.
 
