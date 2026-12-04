@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+Pages behind a sign-in, test names checked against their recordings, rule placement and accessibility findings. Confirmed by one graded run on a self-hosted Toolshop (run 11, Dec 2): 19 of 20 planned tests shipped, 0 flaky, 13 of 14 rules covered, 2 accessibility issues recorded.
+
 ### Added
 
 - Pages behind a sign-in. With a test account in the environment, discovery signs in once and looks for the pages the sign-in opens (the account page, a profile, invoices). Each one is planned from its signed-in snapshot, reached by the sign-in and a click, and never opened by its URL. The console prints one `Login probe:` line that also names the pages behind the sign-in that no requirements feature covers. With no test account, a feature that names an account page is recorded as not looked for, with the reason.
@@ -48,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.0] - 2026-11-20
 
-Release readiness. Not tagged yet.
+Release readiness.
 
 ### Added
 

@@ -1,6 +1,6 @@
 {
   "name": "qa-core-agent",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Autonomous QA agent that generates Playwright test suites from URLs, user stories, and PR diffs using an agentic tool-use loop on Claude.",
   "license": "MIT",
