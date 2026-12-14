@@ -1,0 +1,28 @@
+{
+  "name": "default",
+  "plan": "test-plan.md",
+  "cases": {
+    "sectionHeading": "## {n}. {name}",
+    "endToEndName": "End-to-end scenarios",
+    "columns": [
+      { "header": "ID", "field": "id" },
+      { "header": "Scenario", "field": "scenario" },
+      { "header": "Preconditions", "field": "prerequisites" },
+      { "header": "Steps", "field": "steps" },
+      { "header": "Expected result", "field": "expected" },
+      { "header": "Requirement", "field": "rules" },
+      { "header": "Risk", "field": "risk" },
+      { "header": "Notes", "field": "notes" },
+      { "header": "Result", "field": "blank" }
+    ]
+  },
+  "questions": {
+    "columns": [
+      { "header": "ID", "field": "id" },
+      { "header": "Requirement", "field": "rule" },
+      { "header": "Area", "field": "feature" },
+      { "header": "Question", "field": "question" },
+      { "header": "Answer", "field": "blank" }
+    ]
+  }
+}

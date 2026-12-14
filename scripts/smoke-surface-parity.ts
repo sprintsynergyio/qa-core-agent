@@ -141,7 +141,7 @@ for (const s of RUN_ENV_SETTINGS) {
 
 /* ─── 5. Tool names and schemas ─── */
 
-check('U. tool names stable and complete', JSON.stringify([...TOOL_NAMES]) === '["qa_explore","qa_resume","qa_transcribe","qa_generate","qa_heal"]');
+check('U. tool names stable and complete', JSON.stringify([...TOOL_NAMES]) === '["qa_explore","qa_resume","qa_transcribe","qa_generate","qa_heal","qa_design"]');
 for (const name of TOOL_NAMES) {
   const shape = TOOL_SCHEMAS[name];
   const undocumented = Object.entries(shape).filter(([, schema]) => !(schema as z.ZodTypeAny).description).map(([k]) => k);

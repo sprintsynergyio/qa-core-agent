@@ -28,6 +28,7 @@
   "scripts": {
     "explore": "tsx src/cli/explore.ts",
     "generate": "tsx src/cli/generate.ts",
+    "design": "tsx src/cli/design.ts",
     "transcribe": "tsx src/cli/transcribe.ts",
     "migrate-output": "tsx src/cli/migrate-output.ts",
     "heal": "tsx src/cli/heal.ts",

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `npm run design -- --srs <file> (--url <site> | --project <name>)`: a requirements document in, a test plan, manual test cases and the open questions out. No browser and no site are needed. Each case cites the requirement it checks, with the same ids (R1, R2, ...) an explore run of the same document uses. Where a requirement is unclear the command writes a question and never an answer; a case that depends on one says `Assumption:` and names it.
+- The count of requirements with a test case is made by the code, not taken from the model. An edge case does not count as covering a requirement, and a requirement with no case is listed with the reason.
+- A design that cannot be built (an answer that cannot be used twice, an answer cut off, a billing stop) stops, says what was spent and writes nothing.
+- Templates for the two documents. The repo ships a neutral one in `templates/test-design/default`; a team's own layout goes in `.qa-core/templates/<name>/`, which git ignores. A template that would hide the open questions, the requirements without a case or a required case column is refused before any model call.
+- MCP tool `qa_design`, with the same options as the command.
+- `QA_CORE_TEST_DESIGN_MODEL` (default `claude-sonnet-4-6`). The design is priced call by call from the price table and prints `Cost: $T total (map $m, test design $d on <model>)`.
+- A cost ceiling for a design (`--ceiling`, `QA_CORE_TEST_DESIGN_CEILING`, default $2.00), checked before every model call. A design stopped by it writes nothing.
+- `smoke-test-design`: 96 checks with no model call, including the real command run as a child process against the local fake API.
+
+### Unchanged
+
+- The explore pipeline. Test design is a separate command: it is not an explore stage, writes no run-report and adds nothing to a run's cost or its per-stage models.
+
 ## [0.4.0] - 2026-12-03
 
 Pages behind a sign-in, test names checked against their recordings, rule placement and accessibility findings. Confirmed by one graded run on a self-hosted Toolshop (run 11, Dec 2): 19 of 20 planned tests shipped, 0 flaky, 13 of 14 rules covered, 2 accessibility issues recorded.

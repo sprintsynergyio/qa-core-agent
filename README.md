@@ -29,13 +29,14 @@ Daily notes on Playwright testing and AI-written test suites: [@sprintsynergyhq]
 
 ## What it does
 
-QA-Core exposes three commands. Each one solves a different problem in test automation.
+QA-Core exposes four commands. Each one solves a different problem in testing.
 
 | Command | What you give it | What you get back |
 | ------- | ---------------- | ----------------- |
 | `npm run explore` | A live URL | A full Playwright suite written from a verified browser session, with a Page Object Model framework |
 | `npm run generate` | A user story or Jira ticket | A Playwright spec built from acceptance criteria. You can run it to verify |
 | `npm run heal` | A spec that broke because the page changed | The same spec with its broken selectors re-resolved on the live page, written back in place |
+| `npm run design` | A requirements document | A test plan, manual test cases traced to each requirement, and the questions the requirements leave open. No site needed |
 
 Generated files land under `output/<project-slug>/<run-id>/`, one directory per run (see [Output layout](#output-layout)).
 
@@ -317,6 +318,31 @@ npm run generate -- "..." --lang js --base-url https://staging.example.com
 
 This one does not open a browser. It produces code from acceptance criteria. Run the spec to verify it works against your real app. Pass `--srs requirements.md` to inject the documented rules as context, so the generated tests verify the stated constraints and not just the story text.
 
+### Design tests from a requirements document
+
+```bash
+npm run design -- --srs requirements.md --url https://staging.example.com
+npm run design -- --srs requirements.docx --project "Checkout rework"      # no site yet
+npm run design -- --srs requirements.md --url https://staging.example.com --template my-team
+```
+
+This one needs no browser and no running site, so it works before a build exists. It reads the document (`.md`, `.txt`, `.pdf`, `.docx`) and writes three files to `output/<project-slug>/design/<id>/`:
+
+- `test-plan.md`: what is tested, scope, prerequisites, test data, the open questions, and a table of every requirement with the test cases that check it.
+- `test-cases.md`: one section per area, highest risk first. Each case has an id, a one-sentence scenario, numbered steps, expected results tied to their step, and the requirement it checks. Cases that cross areas come last.
+- `test-design.json`: the same content as data, with the cost of every model call.
+
+What it will not do:
+
+- **It does not guess.** Where a requirement is unclear, it writes a question. A case that depends on an open question says `Assumption: ...` and names the question.
+- **It does not grade itself.** The count of requirements with a test case is made by the code. A requirement counts only when a case written to check it cites it; an edge case does not count. A requirement with no case is listed with the reason.
+- **It does not claim the cases pass.** Nothing here is run against your system. `npm run explore` with the same `--srs` does that, and uses the same requirement ids (R1, R2, ...) when you give the same site with `--url`.
+- **A failed design writes nothing.** If the model's answer cannot be used, is cut off, or the account runs out of credit, the command stops, says what it spent, and leaves no half-written documents.
+
+Expect a few cents per feature in the document; the last line prints the exact cost. A design has its own cost ceiling, $2.00 unless you pass `--ceiling <usd>` or set `QA_CORE_TEST_DESIGN_CEILING`. It is checked before every model call, and a design stopped by it writes nothing.
+
+**Your own document layout.** The columns, their order and names, and the plan's text come from a template. The repo ships a neutral one (`templates/test-design/default`). To use your team's layout, copy that folder to `.qa-core/templates/<name>/`, edit `template.json` and the plan file, and pass `--template <name>`. That folder is ignored by git, so a private format stays private. A template can rename, reorder and add blank columns (for a tester's result, say), but it cannot hide the open questions, the requirements without a case, or a case's id, scenario, steps, expected result, requirement and notes: such a template is refused before any model call. Details: [`docs/test-design.md`](./docs/test-design.md).
+
 ### SRS-first workflow (test what the document says)
 
 Give the agent your requirements document and it understands the functionality before planning a single test:
@@ -379,6 +405,7 @@ output/<project-slug>/<run-id>/       project slug = the URL host with www dropp
   requirements-map.json, rule-coverage.json   SRS runs
   run-meta.json                       which surface started the run and its flags
 output/<project-slug>/latest -> <run-id>     the newest completed run (a symlink, or latest.json)
+output/<project-slug>/design/<id>/    npm run design: test-plan.md, test-cases.md, test-design.json (not a run, never indexed as one)
 ```
 
 `--out <dir>` still overrides the whole run directory. Runs from before this layout (`output/<brand>-automation-framework/` with a sibling zip) are moved once with:
@@ -452,7 +479,7 @@ Once installed, in Claude Desktop you can just chat:
 
 Claude calls the `qa_explore` MCP tool. The server runs the multi-agent pipeline and returns the run summary, the reconciliation funnel, and the paths of the report and the framework zip.
 
-**Tools exposed:** `qa_explore` (every CLI explore option as a typed argument: `features`, `srs` or inline `srsText`, `urls`, `discover`, `language`, `pom`, stabilizer and stability controls, `ceilingUsd` and the model overrides), `qa_resume` (continue from a `checkpoint.json`), `qa_transcribe` (regenerate a framework from a `run-report.json`), `qa_generate`, `qa_heal`.
+**Tools exposed:** `qa_explore` (every CLI explore option as a typed argument: `features`, `srs` or inline `srsText`, `urls`, `discover`, `language`, `pom`, stabilizer and stability controls, `ceilingUsd` and the model overrides), `qa_resume` (continue from a `checkpoint.json`), `qa_transcribe` (regenerate a framework from a `run-report.json`), `qa_generate`, `qa_heal`, `qa_design` (requirements document to a test plan, test cases and open questions).
 **Resources exposed:** `qa-core://runs` (with completed / stopped-with-checkpoint status), `qa-core://memory`.
 
 ## Model routing and budgets
@@ -465,6 +492,8 @@ Each stage of the pipeline uses a different model so cost stays low and quality 
 | `QA_CORE_MODEL_EXPLORE` | `claude-opus-4-7` | Browser-driving tool-use loop. Use Opus for hard sites |
 | `QA_CORE_MODEL_CRITIC` | `claude-sonnet-4-6` | Post-run review with per-scenario verdicts |
 | `QA_CORE_MODEL_TRANSCRIBE` | `claude-sonnet-4-6` | Story to spec in `npm run generate` |
+| `QA_CORE_TEST_DESIGN_MODEL` | `claude-sonnet-4-6` | Test plan and test cases in `npm run design` |
+| `QA_CORE_TEST_DESIGN_CEILING` | `2.00` | Cost ceiling of one `npm run design`, in USD |
 | `QA_CORE_MAX_STEPS` | `40` | Hard ceiling on tool calls per `/explore` |
 | `QA_CORE_MAX_USD` | `2.00` | Hard ceiling on cost per run. The agent aborts if exceeded |
 
@@ -519,17 +548,19 @@ src/
     pom.ts            # Page Object Model emitter (default): BasePage + per-page classes
     trace.ts          # types: Scenario, TraceStep, Assertion, RunReport
     generate.ts       # /generate: story to spec, no browser
+    test-design.ts    # npm run design: requirements to test cases and open questions, no browser
     memory.ts         # per-host fingerprints + project memory, cached into prompt
     eval-shim.ts      # __name no-op shim installed into every browser context
     csv.ts            # CSV utilities for the --review plan-approval flow
   cli/
     explore.ts        # npm run explore
     generate.ts       # npm run generate
+    design.ts         # npm run design
     heal.ts           # npm run heal (thin wrapper around the qa-core-heal package)
   server/
     gateway.ts        # HTTP + WebSocket gateway: REST API, the dashboard, the run stream
   mcp/
-    server.ts         # MCP server: exposes qa_explore, qa_generate, qa_heal
+    server.ts         # MCP server: exposes qa_explore, qa_generate, qa_heal, qa_design
 docs/
   DOCUMENTATION.md    # full reference, high-level architecture
   CODEBASE.md         # file-by-file engineering reference (this file's parent)

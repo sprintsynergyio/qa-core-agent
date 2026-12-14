@@ -8,7 +8,7 @@
  */
 import { isKnownModel, KNOWN_MODEL_IDS } from './pricing.js';
 
-export type Stage = 'planner' | 'explorer' | 'critic' | 'stabilizer' | 'requirements' | 'pageFilter' | 'featureParser' | 'generate';
+export type Stage = 'planner' | 'explorer' | 'critic' | 'stabilizer' | 'requirements' | 'pageFilter' | 'featureParser' | 'generate' | 'testDesign';
 
 /** A stage's env names (documented first, then older ones) and its default model. */
 export const STAGE_MODELS: Readonly<Record<Stage, { env: readonly string[]; defaultModel: string }>> = {
@@ -20,6 +20,8 @@ export const STAGE_MODELS: Readonly<Record<Stage, { env: readonly string[]; defa
   pageFilter: { env: [], defaultModel: 'claude-haiku-4-5' },
   featureParser: { env: [], defaultModel: 'claude-haiku-4-5' },
   generate: { env: ['QA_CORE_MODEL_TRANSCRIBE'], defaultModel: 'claude-sonnet-4-6' },
+  // The test design command (npm run design, invariant 94). Not an explore stage.
+  testDesign: { env: ['QA_CORE_TEST_DESIGN_MODEL'], defaultModel: 'claude-sonnet-4-6' },
 };
 
 /** The model a stage calls: the override, else the first env name set, else the default. */
@@ -32,8 +34,8 @@ export function stageModel(stage: Stage, override?: string, env: NodeJS.ProcessE
   return STAGE_MODELS[stage].defaultModel;
 }
 
-/** The stages an explore run calls, in pipeline order. /generate is not one of them. */
-export type ExploreStage = Exclude<Stage, 'generate'>;
+/** The stages an explore run calls, in pipeline order. /generate and the test design command are not among them. */
+export type ExploreStage = Exclude<Stage, 'generate' | 'testDesign'>;
 export const EXPLORE_STAGES: readonly ExploreStage[] = ['requirements', 'featureParser', 'pageFilter', 'planner', 'explorer', 'critic', 'stabilizer'];
 
 /** The model per explore stage, as the run-report records it (cost.models). */
