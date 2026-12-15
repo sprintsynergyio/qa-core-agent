@@ -7,7 +7,7 @@
  * and it cannot hide what the reader must see: a template without the
  * open-questions and uncovered-rules placeholders, or whose case table has
  * no column for the id, the scenario, the steps, the expected result, the
- * rule and the notes (where an assumption and the edge-case label live), is
+ * rule and the notes (where the assumptions, the open questions and the edge-case label live), is
  * refused when it is loaded, before any model call.
  *
  * A template is a folder with `template.json` and the plan file it names.
@@ -86,7 +86,7 @@ export function templateFrom(raw: unknown, planText: string, dir: string): Desig
   const caseColumns = columnsOf(cases.columns, CASE_FIELDS, `${file} cases`);
   const missing = REQUIRED_CASE_FIELDS.filter((f) => !caseColumns.some((c) => c.field === f));
   if (missing.length > 0) {
-    throw new TemplateError(`${file}: the case table has no column for ${missing.join(', ')}. A template may rename and reorder columns, but every case must show its id, scenario, steps, expected result, rule and notes (an assumption or an edge-case label is written in notes).`);
+    throw new TemplateError(`${file}: the case table has no column for ${missing.join(', ')}. A template may rename and reorder columns, but every case must show its id, scenario, steps, expected result, rule and notes (assumptions, open questions and the edge-case label are written in notes).`);
   }
   const questionColumns = columnsOf(questions.columns, QUESTION_FIELDS, `${file} questions`);
   if (!questionColumns.some((c) => c.field === 'question')) throw new TemplateError(`${file}: the questions table has no column for the field "question".`);
@@ -163,10 +163,16 @@ export function featureTitle(feature: string): string {
   return words ? words[0]!.toUpperCase() + words.slice(1) : feature;
 }
 
-/** What the notes column says for a case: the assumption with its questions, the edge label, the test data. */
+/**
+ * What the notes column says for a case: one line per assumption, the open
+ * questions it depends on, the edge label, the test data. A case that names
+ * a question and states no assumption shows the question alone: the code
+ * never writes an assumption the model did not.
+ */
 export function caseNotes(c: DesignCase): string {
   const parts: string[] = [];
-  if (c.assumption) parts.push(`Assumption: ${c.assumption}${c.questionIds.length > 0 ? ` (${c.questionIds.join(', ')})` : ''}`);
+  for (const a of c.assumptions) parts.push(`Assumption: ${a}`);
+  if (c.questionIds.length > 0) parts.push(`${c.questionIds.length === 1 ? 'Open question' : 'Open questions'}: ${c.questionIds.join(', ')}`);
   if (c.kind === 'edge') parts.push(EDGE_LABEL);
   if (c.testData) parts.push(`Test data: ${c.testData}`);
   return parts.join('\n');

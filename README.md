@@ -334,8 +334,8 @@ This one needs no browser and no running site, so it works before a build exists
 
 What it will not do:
 
-- **It does not guess.** Where a requirement is unclear, it writes a question. A case that depends on an open question says `Assumption: ...` and names the question.
-- **It does not grade itself.** The count of requirements with a test case is made by the code. A requirement counts only when a case written to check it cites it; an edge case does not count. A requirement with no case is listed with the reason.
+- **It does not guess.** Where a requirement is unclear, it writes a question. A detail a case needs that the requirements do not give is written as `Assumption: ...`, and the case names the open questions it depends on. A number in a case that nothing backs is named in a note. This is a rule the model is held to and the code checks in part, not a proof: read the cases before you hand them on.
+- **It does not grade itself.** The count of requirements with a test case is made by the code. A requirement counts only when a case written to check it cites it; an edge case does not count, and neither does a case that shows valid input being accepted when the requirement is about refusing invalid input. A requirement with no case is listed with the reason.
 - **It does not claim the cases pass.** Nothing here is run against your system. `npm run explore` with the same `--srs` does that, and uses the same requirement ids (R1, R2, ...) when you give the same site with `--url`.
 - **A failed design writes nothing.** If the model's answer cannot be used, is cut off, or the account runs out of credit, the command stops, says what it spent, and leaves no half-written documents.
 

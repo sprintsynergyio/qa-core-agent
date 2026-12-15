@@ -9,14 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `npm run design -- --srs <file> (--url <site> | --project <name>)`: a requirements document in, a test plan, manual test cases and the open questions out. No browser and no site are needed. Each case cites the requirement it checks, with the same ids (R1, R2, ...) an explore run of the same document uses. Where a requirement is unclear the command writes a question and never an answer; a case that depends on one says `Assumption:` and names it.
+- `npm run design -- --srs <file> (--url <site> | --project <name>)`: a requirements document in, a test plan, manual test cases and the open questions out. No browser and no site are needed. Each case cites the requirement it checks, with the same ids (R1, R2, ...) an explore run of the same document uses. Where a requirement is unclear the command writes a question and never an answer. A detail a case needs that the requirements do not give is written as `Assumption:`, one line per detail, and the case names the open questions it depends on.
 - The count of requirements with a test case is made by the code, not taken from the model. An edge case does not count as covering a requirement, and a requirement with no case is listed with the reason.
+- A case that shows the system accepting input does not count toward a requirement that states a refusal: the citation is dropped and noted, and the requirement is asked for once more.
+- A number a case states that none of its requirements, assumptions, steps or test data holds is named in a note at the end of the run.
+- An end-to-end case is asked for as one journey of one user, never unrelated tasks joined together.
 - A design that cannot be built (an answer that cannot be used twice, an answer cut off, a billing stop) stops, says what was spent and writes nothing.
 - Templates for the two documents. The repo ships a neutral one in `templates/test-design/default`; a team's own layout goes in `.qa-core/templates/<name>/`, which git ignores. A template that would hide the open questions, the requirements without a case or a required case column is refused before any model call.
 - MCP tool `qa_design`, with the same options as the command.
 - `QA_CORE_TEST_DESIGN_MODEL` (default `claude-sonnet-4-6`). The design is priced call by call from the price table and prints `Cost: $T total (map $m, test design $d on <model>)`.
 - A cost ceiling for a design (`--ceiling`, `QA_CORE_TEST_DESIGN_CEILING`, default $2.00), checked before every model call. A design stopped by it writes nothing.
-- `smoke-test-design`: 96 checks with no model call, including the real command run as a child process against the local fake API.
+- `smoke-test-design`: 110 checks with no model call, including the real command run as a child process against the local fake API.
 
 ### Unchanged
 

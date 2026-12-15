@@ -15,6 +15,13 @@
  *     (standing rule 1: never matched by exact string), drops a citation of
  *     a rule the map does not hold, orders the cases, and COUNTS which rules
  *     have a case. "Every requirement is covered" is never the model's word.
+ *   - The code also decides what a citation is worth: a case that shows the
+ *     system accepting input cannot check a rule that states a refusal, so
+ *     that citation is dropped and said, and the rule is asked for again. A
+ *     number a case states that none of its rules, assumptions, steps or data
+ *     holds is named in a note. What the code cannot see (an invented field
+ *     name, a mechanism) stays a prompt rule, and the documents say they are
+ *     not verified.
  *   - A failure never looks like a design (standing rule 2): a response that
  *     does not parse twice, a feature whose design holds no usable case, an
  *     answer cut off at the token cap and a billing stop all throw, with
@@ -37,6 +44,8 @@ export const END_TO_END_CAP = 5;
 export type DesignRisk = 'high' | 'medium' | 'low';
 /** requirement: checks a stated rule. edge: goes beyond what the rules state. flow: crosses features. */
 export type DesignKind = 'requirement' | 'edge' | 'flow';
+/** accepts: the case shows the system doing what was asked. rejects: it shows the system refusing. */
+export type DesignOutcome = 'accepts' | 'rejects';
 
 export interface DesignQuestion {
   /** Q1, Q2, ... assigned by the code, in document order. */
@@ -59,8 +68,10 @@ export interface DesignCase {
   ruleIds: string[];
   kind: DesignKind;
   risk: DesignRisk;
-  /** The reading the case assumes while a question is open. */
-  assumption?: string;
+  /** Every detail the case states that the rules do not give, one entry per detail. Empty when there is none. */
+  assumptions: string[];
+  /** What the case shows, in the model's word, normalized. Absent when the model did not say; such a case's citations are not judged. */
+  outcome?: DesignOutcome;
   /** The open questions the case depends on. */
   questionIds: string[];
   testData?: string;
@@ -75,7 +86,8 @@ export interface UncoveredRule {
 }
 
 export interface TestDesign {
-  version: 1;
+  /** 2 since a case carries "assumptions" (a list) and "outcome"; version 1 held one "assumption" string. */
+  version: 2;
   model: string;
   overview: {
     description: string;
@@ -145,14 +157,31 @@ export interface BuildTestDesignOptions {
   client?: DesignClient;
 }
 
-const CASE_SHAPE = `{ "scenario": "...", "prerequisites": [], "steps": ["..."], "expected": ["Step 1: ..."], "rules": ["R3"], "kind": "requirement", "risk": "high", "assumption": null, "questions": [], "testData": null }`;
+const CASE_SHAPE = `{ "scenario": "...", "prerequisites": [], "steps": ["..."], "expected": ["Step 1: ..."], "rules": ["R3"], "kind": "requirement", "outcome": "accepts", "risk": "high", "assumptions": [], "questions": [], "testData": null }`;
+
+/**
+ * The rule for a detail the requirements do not give, word for word in both
+ * prompts. The first live check (Dec 15) wrote "increases by 1" for a rule
+ * that says "increases", signed in with an email address for a rule that
+ * names no identifier, and called a validation "client-side": three stated
+ * details with no assumption covering them.
+ */
+export const ASSUMPTION_RULE = `Keep to the rule's own words. When a rule says a count "increases", the expected result says it increases, not that it increases by 1. A case may still need a detail the rules do not give: an amount, which field or identifier is used (signing in with an email address when the rule names no identifier), the name of a control, where or how something happens (in the browser, on the server, in a dialog). Every such detail the case states goes in "assumptions", one entry per detail, each naming the detail. A detail that is in neither the rules nor "assumptions" must not appear anywhere in the case.`;
+
+/** What "outcome" means and what it does to a citation, in the feature prompt. The code enforces the second sentence (statesRefusal). */
+export const OUTCOME_RULE = `"outcome" says what the case shows: "accepts" when the system does what the user asked, "rejects" when it refuses (an error, a validation message, a blocked submit). A case that shows valid input being accepted does not check a rule about refusing invalid input: leave that rule out of its "rules". When no rule states the accepted path, the case is an edge case.`;
+
+/** What an end-to-end case is, in the overview prompt. Three of the five flows of the first live check joined unrelated tasks to pass through more rules. */
+export const JOURNEY_RULE = `Each is ONE journey a single user makes toward one goal, crossing two or more features (find a product, add it to the cart, check the cart). Every step belongs to that journey: never add a step or visit a page only to pass through another rule, and never join unrelated tasks into one case. Fewer is better than padded; an empty array when the rules describe no such journey.`;
 
 export const FEATURE_SYSTEM = `You are a senior QA test designer. From stated requirement rules you write manual test cases a tester can run by hand, and you list what the requirements leave unclear.
 
 How to work:
 - Use ONLY the rules you are given. Never invent a rule, a limit, a role, a message text, a URL or test data. When a rule does not say what should happen, that is a question, not something to guess.
 - Every rule of the feature gets at least one test case that would fail if that rule broke. Put the ids of the rules the case checks in "rules".
-- A rule that cannot be tested as written (no expected result, an undefined term, a missing limit, an unnamed role) gets a question that names exactly what is missing. When a case still makes sense under one reasonable reading, write the case, state that reading in "assumption", and list the question in the case's "questions".
+- A rule that cannot be tested as written (no expected result, an undefined term, a missing limit, an unnamed role) gets a question that names exactly what is missing. When a case still makes sense under one reasonable reading, write the case, state that reading in "assumptions", and list the question in the case's "questions".
+- ${ASSUMPTION_RULE}
+- ${OUTCOME_RULE}
 - Add an edge case only where it earns its place: a boundary, empty or malformed input, an interrupted or repeated action. Mark it "kind": "edge". An edge case goes beyond what the rules state; cite the closest rule, or none.
 - Fewer, sharper cases beat a long list. Never write two cases that check the same thing.
 - "risk" is how much it hurts when the case fails in production: "high" for the core flow, money, data loss and access control; "medium" for validation and secondary flows; "low" for cosmetic or rare paths.
@@ -162,6 +191,7 @@ How to write a case:
 - "prerequisites": what must be true before step 1. An empty array when nothing is needed.
 - "steps": one action per step, in order, in plain words for a tester who was not in the planning meetings. Wrap the name of a button, tab, field or page in ** **.
 - "expected": results a tester can judge pass or fail, each starting with the step it follows ("Step 3: ..."). Only results the rules state or directly imply.
+- "assumptions": every detail the case states that the rules do not give, one per entry. An empty array when there is none.
 - "testData": the data to use when the rules state it, else null. Never invent an account, a price or a name.
 
 Output STRICT JSON and nothing else, no prose and no markdown fence:
@@ -185,8 +215,9 @@ Output STRICT JSON and nothing else, no prose and no markdown fence:
 - "riskOrder": every feature slug, the one whose failure would hurt the business most first.
 - "outOfScope": only what the rules explicitly exclude. An empty array otherwise.
 - "prerequisites": the data, access, roles, environments and other systems the rules show testing needs. An empty array when the rules name none.
-- "testData": the data testers need, as the rules name it. Write "Needed: <what>" when the rules require data they do not provide. An empty array when none.
-- "endToEnd": at most ${END_TO_END_CAP} cases, each one flow that crosses two or more features, written like any case: one action per step, each expected result starting with its step ("Step 3: ..."), the rule ids it passes through in "rules", "kind": "flow". An empty array when the rules describe a single feature.`;
+- "testData": the data testers need, as the rules name it. Write "Needed: <what>" when the rules require data they do not provide. List data only for what a rule states: a rule about a refused action needs the data that triggers the refusal, not data for a successful action no rule describes. An empty array when none.
+- "endToEnd": at most ${END_TO_END_CAP} cases. ${JOURNEY_RULE} Written like any case: one action per step, each expected result starting with its step ("Step 3: ..."), the rule ids it passes through in "rules", "kind": "flow".
+- ${ASSUMPTION_RULE}`;
 
 /* ─────────────────────────── parsing ─────────────────────────── */
 
@@ -237,9 +268,59 @@ interface RawCase {
   rules: unknown[];
   kind: string;
   risk: string;
-  assumption: string;
+  assumptions: string[];
+  outcome: DesignOutcome | undefined;
   questions: unknown[];
   testData: string;
+}
+
+/**
+ * What a case shows, from the model's own word (standing rule 1: never an
+ * exact match): "accepts", "Accepted", "success", "positive" and "happy" are
+ * accepts; "rejects", "rejected", "refused", "error", "negative" and
+ * "invalid" are rejects. Anything else, and nothing at all, is undefined:
+ * the case's citations are then not judged, never guessed.
+ */
+export function outcomeOf(raw: unknown): DesignOutcome | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const s = raw.trim().toLowerCase();
+  if (/^(accept|success|succeed|allow|positive|happy|pass)/.test(s)) return 'accepts';
+  if (/^(reject|refus|den(y|ie)|declin|block|error|fail|negative|invalid)/.test(s)) return 'rejects';
+  return undefined;
+}
+
+/**
+ * The words that make a rule a refusal. Narrower than the Planner's
+ * REJECTION_RULE_RE on purpose: there "required" and "locked" alone read as a
+ * rejection, and a requirements document says "login is required to view
+ * orders" about a path that succeeds. Here "required" counts only beside
+ * empty, missing or blank.
+ */
+export const REFUSAL_RULE_RE = /\b(?:rejects?|rejected|rejection|refus(?:e|es|ed|al)|den(?:y|ies|ied)|declin(?:e|es|ed)|invalid|errors?|validation (?:message|error)s?|not (?:be )?(?:allowed|accepted|permitted)|(?:is|are) blocked)\b|\b(?:empty|missing|blank)\b[^.]*\brequired\b|\brequired\b[^.]*\b(?:empty|missing|blank)\b/i;
+
+/** True when the rule text states that the system refuses something. "No error is shown" and "without an error" state none. */
+export function statesRefusal(ruleText: string): boolean {
+  const t = ruleText.replace(/\b(?:no|without(?:\s+an?|\s+any)?)\s+(?:validation\s+)?(?:errors?|message)\b/gi, ' ');
+  return REFUSAL_RULE_RE.test(t);
+}
+
+const NUMBER_RE = /\d+(?:[.,]\d+)*/g;
+/** Step references ("Step 3", "Steps 2 to 3") and rule or question ids are not numbers a case states. */
+const notStated = (s: string): string => s.replace(/\bsteps?\s+\d+(?:\s*(?:-|\u2013|to|and|,)\s*\d+)*/gi, ' ').replace(/\b[RQ]\d+\b/g, ' ');
+const numbersIn = (s: string): string[] => (notStated(s).match(NUMBER_RE) ?? []).map((n) => n.replace(/,/g, ''));
+
+/**
+ * The numbers a case states in its scenario or expected results that none
+ * of its cited rules, assumptions, steps, prerequisites or test data holds.
+ * "Increases by 1" for a rule that says "increases" is the shape. Digits
+ * only: a number written as a word is not seen, and the note says a number,
+ * never that the case is clean.
+ */
+export function unstatedNumbers(c: Pick<DesignCase, 'scenario' | 'expected' | 'steps' | 'prerequisites' | 'assumptions' | 'testData'>, ruleTexts: readonly string[]): string[] {
+  const held = new Set(numbersIn([...ruleTexts, ...c.steps, ...c.prerequisites, ...c.assumptions, c.testData ?? ''].join(' \n ')));
+  const out: string[] = [];
+  for (const n of numbersIn([c.scenario, ...c.expected].join(' \n '))) if (!held.has(n) && !out.includes(n)) out.push(n);
+  return out;
 }
 
 function rawCases(v: unknown): RawCase[] {
@@ -256,7 +337,9 @@ function rawCases(v: unknown): RawCase[] {
       rules: Array.isArray(o.rules) ? o.rules : o.rules === undefined || o.rules === null ? [] : [o.rules],
       kind: clean(o.kind).toLowerCase(),
       risk: clean(o.risk).toLowerCase(),
-      assumption: clean(o.assumption),
+      // "assumptions" is a list; one "assumption" string (the first shape of this file) is still read.
+      assumptions: [...new Set([...lines(o.assumptions), ...(typeof o.assumption === 'string' && clean(o.assumption) ? [clean(o.assumption)] : [])])],
+      outcome: outcomeOf(o.outcome),
       questions: Array.isArray(o.questions) ? o.questions : o.questions === undefined || o.questions === null ? [] : [o.questions],
       testData: clean(o.testData),
     });
@@ -405,12 +488,38 @@ export async function buildTestDesign(opts: BuildTestDesignOptions): Promise<Tes
 
   /** A case the code can write: a scenario, at least one step and one expected result. */
   const writable = (c: RawCase): boolean => c.scenario.length > 0 && c.steps.length > 0 && c.expected.length > 0;
+  /**
+   * What a case's citations are worth. known: rules of the map, normalized.
+   * unknown: what the model wrote that is no rule. refused: rules that state
+   * a refusal, cited by a requirement case that shows the system accepting;
+   * such a case does not check the rule (the first live check counted a
+   * happy path of the contact form toward two rejection rules). An edge
+   * case, a flow and a case with no stated outcome are not judged.
+   */
+  const citations = (c: RawCase, judge: boolean): { known: string[]; unknown: unknown[]; refused: string[] } => {
+    const known: string[] = [];
+    const unknown: unknown[] = [];
+    const refused: string[] = [];
+    for (const r of c.rules) {
+      const id = normalizeRuleId(r);
+      if (!(id && ruleHome.has(id))) { unknown.push(r); continue; }
+      if (judge && c.kind !== 'edge' && c.outcome === 'accepts' && statesRefusal(ruleHome.get(id)!.text)) { if (!refused.includes(id)) refused.push(id); continue; }
+      if (!known.includes(id)) known.push(id);
+    }
+    return { known, unknown, refused };
+  };
   const citedBy = (cases: RawCase[]): Set<string> => {
     const out = new Set<string>();
     for (const c of cases) {
       if (!writable(c) || c.kind === 'edge') continue;
-      for (const r of c.rules) { const id = normalizeRuleId(r); if (id && ruleHome.has(id)) out.add(id); }
+      for (const id of citations(c, true).known) out.add(id);
     }
+    return out;
+  };
+  /** Rules a writable requirement case cited and does not check. */
+  const refusedIn = (cases: RawCase[]): Set<string> => {
+    const out = new Set<string>();
+    for (const c of cases) if (writable(c)) for (const id of citations(c, true).refused) out.add(id);
     return out;
   };
 
@@ -426,7 +535,10 @@ export async function buildTestDesign(opts: BuildTestDesignOptions): Promise<Tes
     const covered = citedBy(draft.cases);
     const open = feature.rules.filter((r) => !covered.has(r.id) && !asked.has(r.id));
     if (open.length > 0) {
-      const followUser = `For the feature "${feature.name}" these rules have no test case and no question yet:\n${open.map((r) => `${r.id} [${r.type}] ${r.text}`).join('\n')}\n\nWrite a test case for each of them, or a question when the rule cannot be tested as written. Return only the new questions and cases, in the same JSON shape.`;
+      // A rule whose only citing case showed the system accepting is asked for again, with the reason.
+      const refusedOnly = refusedIn(draft.cases);
+      const why = (id: string): string => (refusedOnly.has(id) ? ' (the case that cited it shows the system accepting, which does not check this rule: it needs a case that shows the refusal)' : '');
+      const followUser = `For the feature "${feature.name}" these rules have no test case and no question yet:\n${open.map((r) => `${r.id} [${r.type}] ${r.text}${why(r.id)}`).join('\n')}\n\nWrite a test case for each of them, or a question when the rule cannot be tested as written. Return only the new questions and cases, in the same JSON shape.`;
       const followLabel = `${label} (follow-up)`;
       let follow: { questions: RawQuestion[]; cases: RawCase[] } | null = null;
       try {
@@ -470,14 +582,12 @@ export async function buildTestDesign(opts: BuildTestDesignOptions): Promise<Tes
   const cases: DesignCase[] = [];
   const prefixes = casePrefixes([...ordered.map((f) => f.name), END_TO_END]);
 
-  const knownRules = (raw: unknown[], scenario: string): string[] => {
-    const out: string[] = [];
-    for (const r of raw) {
-      const id = normalizeRuleId(r);
-      if (id && ruleHome.has(id)) { if (!out.includes(id)) out.push(id); continue; }
-      warnings.push(`case "${scenario}" cited ${JSON.stringify(r)}, which is no rule of the requirements map; the citation was dropped`);
-    }
-    return out;
+  /** The rule ids a case keeps, with a note for every citation dropped. `judge` is false for a flow: it passes through rules and covers none. */
+  const keptRules = (c: RawCase, judge: boolean): { ids: string[]; refused: string[] } => {
+    const { known, unknown, refused } = citations(c, judge);
+    for (const r of unknown) warnings.push(`case "${c.scenario}" cited ${JSON.stringify(r)}, which is no rule of the requirements map; the citation was dropped`);
+    for (const id of refused) warnings.push(`case "${c.scenario}" cited ${id}, a rule that states a refusal, and the case shows the system accepting; it does not check that rule, so the citation was dropped`);
+    return { ids: known, refused };
   };
   const rank = (c: { risk: DesignRisk; kind: DesignKind }): number => RISKS.indexOf(c.risk) * 2 + (c.kind === 'edge' ? 1 : 0);
 
@@ -500,11 +610,13 @@ export async function buildTestDesign(opts: BuildTestDesignOptions): Promise<Tes
         warnings.push(`a case of feature "${feature.name}" was not written: ${c.scenario ? `"${c.scenario}" has` : 'it has no scenario,'} ${c.steps.length} step(s) and ${c.expected.length} expected result(s)`);
         continue;
       }
-      const ruleIds = knownRules(c.rules, c.scenario);
+      const { ids: ruleIds, refused } = keptRules(c, true);
       let kind: DesignKind = c.kind === 'edge' ? 'edge' : 'requirement';
       if (kind === 'requirement' && ruleIds.length === 0) {
         kind = 'edge';
-        warnings.push(`case "${c.scenario}" cites no rule of the requirements map; it is marked as an edge case beyond the requirements`);
+        warnings.push(refused.length > 0
+          ? `case "${c.scenario}" is left with no rule it checks; it is marked as an edge case beyond the requirements`
+          : `case "${c.scenario}" cites no rule of the requirements map; it is marked as an edge case beyond the requirements`);
       }
       const questionIds: string[] = [];
       for (const q of c.questions) {
@@ -513,11 +625,11 @@ export async function buildTestDesign(opts: BuildTestDesignOptions): Promise<Tes
         if (id) { if (!questionIds.includes(id)) questionIds.push(id); continue; }
         warnings.push(`case "${c.scenario}" pointed at question ${JSON.stringify(q)}, which this feature's answer does not hold; the pointer was dropped`);
       }
-      const assumption = c.assumption || (questionIds.length > 0 ? `depends on the answer to ${questionIds.join(', ')}` : '');
+      // No assumption is written for the model: a case that names a question and states no assumption carries the question alone.
       built.push({
         feature: feature.name, scenario: c.scenario, prerequisites: c.prerequisites, steps: c.steps, expected: c.expected,
-        ruleIds, kind, risk: riskOf(c.risk), questionIds,
-        ...(assumption ? { assumption } : {}),
+        ruleIds, kind, risk: riskOf(c.risk), assumptions: c.assumptions, questionIds,
+        ...(c.outcome ? { outcome: c.outcome } : {}),
         ...(c.testData ? { testData: c.testData } : {}),
       });
     }
@@ -536,10 +648,17 @@ export async function buildTestDesign(opts: BuildTestDesignOptions): Promise<Tes
     if (c.questions.length > 0) warnings.push(`end-to-end flow "${c.scenario}" pointed at questions; the overview asks none, so the pointers were dropped`);
     cases.push({
       id: `${prefixes.get(END_TO_END)!}${++flowNo}`, feature: END_TO_END, scenario: c.scenario, prerequisites: c.prerequisites, steps: c.steps, expected: c.expected,
-      ruleIds: knownRules(c.rules, c.scenario), kind: 'flow', risk: riskOf(c.risk), questionIds: [],
-      ...(c.assumption ? { assumption: c.assumption } : {}),
+      ruleIds: keptRules(c, false).ids, kind: 'flow', risk: riskOf(c.risk), assumptions: c.assumptions, questionIds: [],
+      ...(c.outcome ? { outcome: c.outcome } : {}),
       ...(c.testData ? { testData: c.testData } : {}),
     });
+  }
+
+  // A number a requirement case or a flow states that nothing of the case backs is named, by case id. An edge case goes beyond the rules by definition and is not read.
+  for (const c of cases) {
+    if (c.kind === 'edge') continue;
+    const loose = unstatedNumbers(c, c.ruleIds.map((id) => ruleHome.get(id)!.text));
+    if (loose.length > 0) warnings.push(`case ${c.id} ("${c.scenario}") states ${loose.length === 1 ? 'the number' : 'the numbers'} ${loose.join(', ')} in its scenario or expected result, and none of its cited rules, assumptions, steps, prerequisites or test data holds ${loose.length === 1 ? 'it' : 'them'}; check that ${loose.length === 1 ? 'it is' : 'they are'} not invented`);
   }
 
   // Coverage, counted here: a rule has a case when a REQUIREMENT case cites it. An edge case or a flow never covers a rule.
@@ -557,7 +676,7 @@ export async function buildTestDesign(opts: BuildTestDesignOptions): Promise<Tes
   }
 
   const design: TestDesign = {
-    version: 1,
+    version: 2,
     model,
     overview: {
       description: clean(overview.description),

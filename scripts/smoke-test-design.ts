@@ -28,6 +28,14 @@
  *      and its model setting cannot refuse an explore run.
  *   I. The real CLI, run as a child process against the local fake API:
  *      exit codes, the printed lines, the files, no call on a refusal.
+ *   J. What a citation is worth and what a case may state (the Dec 15 live
+ *      check, design 20261215T144947Z-c62da4): a case that shows the system
+ *      accepting does not check a rule that states a refusal, so the
+ *      citation is dropped and said and the rule is asked for again; the
+ *      model's outcome word is normalized; a number no rule, assumption,
+ *      step or data of the case holds is named in a note; assumptions are a
+ *      list and the code writes none of its own; the prompts carry the
+ *      assumption rule word for word, the outcome rule and the journey rule.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -40,8 +48,8 @@ import { CREDENTIAL_REDACTION } from '../src/agent/credential-leak.js';
 import { listRunDirs, RUN_ID_RE } from '../src/agent/output-layout.js';
 import { cachedMapPath, srsContentHash, type RequirementsMap } from '../src/agent/requirements.js';
 import {
-  buildTestDesign, casePrefixes, designSummaryLine, designSummaryText, normalizeRuleId, parseDesignObject, TestDesignError,
-  DESIGN_MAX_TOKENS, END_TO_END, END_TO_END_CAP, FEATURE_SYSTEM, OVERVIEW_SYSTEM, type TestDesign,
+  buildTestDesign, casePrefixes, designSummaryLine, designSummaryText, normalizeRuleId, outcomeOf, parseDesignObject, statesRefusal, unstatedNumbers, TestDesignError,
+  ASSUMPTION_RULE, DESIGN_MAX_TOKENS, END_TO_END, END_TO_END_CAP, FEATURE_SYSTEM, JOURNEY_RULE, OUTCOME_RULE, OVERVIEW_SYSTEM, type TestDesign,
 } from '../src/agent/test-design.js';
 import {
   loadTemplate, renderTestCases, renderTestPlan, renderTraceability, templateFrom, TemplateError, caseNotes,
@@ -108,7 +116,7 @@ function fake(script: Record<string, Scripted[]>): Fake {
   return { client: { messages: { create } }, calls };
 }
 
-const kase = (o: Record<string, unknown>): Record<string, unknown> => ({ scenario: 'a scenario', prerequisites: [], steps: ['Open the **Login** page'], expected: ['Step 1: the page is shown'], rules: [], kind: 'requirement', risk: 'medium', assumption: null, questions: [], testData: null, ...o });
+const kase = (o: Record<string, unknown>): Record<string, unknown> => ({ scenario: 'a scenario', prerequisites: [], steps: ['Open the **Login** page'], expected: ['Step 1: the page is shown'], rules: [], kind: 'requirement', risk: 'medium', assumptions: [], questions: [], testData: null, ...o });
 
 const LOGIN = JSON.stringify({
   questions: [
@@ -183,8 +191,8 @@ const byScenario = (s: string) => d.cases.find((c) => c.scenario.startsWith(s));
   check('B8. a citation of a rule the map does not hold is dropped and said, and the case becomes an edge case', ghost.ruleIds.length === 0 && ghost.kind === 'edge' && d.warnings.some((w) => w.includes('cited "R77"') && w.includes('dropped')) && d.warnings.some((w) => w.includes('cites no rule of the requirements map')));
   check('B9. a case with no steps is not written, and the design says so', !byScenario('A case with no steps') && d.warnings.some((w) => w.includes('"A case with no steps" has 0 step(s)')));
   check('B10. questions get Q ids in document order; a question naming an unknown rule is filed under its feature and said', JSON.stringify(d.questions.map((q) => `${q.id}:${q.feature}:${q.ruleId ?? '-'}`)) === '["Q1:cart:-","Q2:cart:R5","Q3:user-registration:R6","Q4:login:R3","Q5:login:-"]' && d.warnings.some((w) => w.includes('named "R99"')), JSON.stringify(d.questions.map((q) => `${q.id}:${q.feature}:${q.ruleId ?? '-'}`)));
-  check('B11. a case points at its question by position: "q1" in the login answer is Q4', byScenario('A non-admin')!.questionIds.join() === 'Q4' && byScenario('A non-admin')!.assumption === 'admin means the role named admin');
-  check('B12. a position in a follow-up answer counts past the first answer\'s questions: [1] there is Q2, and with no assumption written the case says what it depends on', byScenario('A quantity of 11')!.questionIds.join() === 'Q2' && byScenario('A quantity of 11')!.assumption === 'depends on the answer to Q2');
+  check('B11. a case points at its question by position: "q1" in the login answer is Q4', byScenario('A non-admin')!.questionIds.join() === 'Q4' && JSON.stringify(byScenario('A non-admin')!.assumptions) === '["admin means the role named admin"]');
+  check('B12. a position in a follow-up answer counts past the first answer\'s questions: [1] there is Q2, and with no assumption written the case carries none: the code writes no assumption of its own', byScenario('A quantity of 11')!.questionIds.join() === 'Q2' && byScenario('A quantity of 11')!.assumptions.length === 0 && !JSON.stringify(d).includes('depends on the answer'));
   check('B13. a pointer at a question the answer does not hold is dropped and said', byScenario('A case pointing')!.questionIds.length === 0 && d.warnings.some((w) => w.includes('pointed at question 9')));
   check(`B14. end-to-end flows: at most ${END_TO_END_CAP} kept and said, an unwritable one not written, kind flow, last`, d.cases.filter((c) => c.feature === END_TO_END).length === 4 && d.cases.filter((c) => c.kind === 'flow').every((c) => c.feature === END_TO_END) && d.warnings.some((w) => w.includes(`returned 6 end-to-end flows; the first ${END_TO_END_CAP} were kept`)) && d.warnings.some((w) => w.includes('end-to-end flow was not written')) && d.cases.at(-1)!.feature === END_TO_END);
   check('B15. list items lose a leading number or dash, and the description its doubled spaces', JSON.stringify(d.overview.prerequisites) === '["An admin account","A product in stock"]' && byScenario('A 7 character')!.steps[1] === 'Type a 7 character password' && !d.overview.description.includes('  '));
@@ -262,7 +270,8 @@ const ctx: RenderContext = { title: 'Shop', source: 'srs.md (abc123def456)', dat
   const sevenChars = d.cases.find((c) => c.scenario.startsWith('A 7 character'))!;
   check('F7. steps are numbered inside one cell with <br>, and a pipe in a scenario is escaped', rowOf(sevenChars.id).includes('1. Open the **Login** page<br>2. Type a 7 character password') && cases.includes('A password of exactly 8 characters \\| boundary'));
   const nonAdmin = d.cases.find((c) => c.scenario.startsWith('A non-admin'))!;
-  check('F8. the notes carry the assumption with its question, the edge label and the test data', caseNotes(nonAdmin) === 'Assumption: admin means the role named admin (Q4)' && rowOf(nonAdmin.id).includes('Assumption: admin means the role named admin (Q4)') && rowOf('UR1').includes(EDGE_LABEL) && rowOf('CAR2').includes('Assumption: depends on the answer to Q2 (Q2)<br>Test data: quantity 11'), rowOf('CAR2'));
+  check('F8. the notes carry the assumption, then the question the case depends on, the edge label and the test data; a case with a question and no assumption shows the question alone', caseNotes(nonAdmin) === 'Assumption: admin means the role named admin\nOpen question: Q4' && rowOf(nonAdmin.id).includes('Assumption: admin means the role named admin<br>Open question: Q4') && rowOf('UR1').includes(EDGE_LABEL) && rowOf('CAR2').includes('| Open question: Q2<br>Test data: quantity 11 |') && !cases.includes('depends on the answer'), rowOf('CAR2'));
+  check('F8b. every assumption gets its own line, and two questions read "Open questions"', caseNotes({ ...nonAdmin, assumptions: ['the count goes up by exactly 1', 'the cart starts empty'], questionIds: ['Q1', 'Q2'] }) === 'Assumption: the count goes up by exactly 1\nAssumption: the cart starts empty\nOpen questions: Q1, Q2' && caseNotes({ ...nonAdmin, assumptions: [], questionIds: [] }) === '');
   const clean: TestDesign = { ...d, questions: [], coverage: { rules: 6, withCase: 6, uncovered: [] } };
   check('F9. with nothing open the plan says so in words', renderTestPlan(clean, t, ctx).includes(NO_QUESTIONS) && renderTestPlan(clean, t, ctx).includes(ALL_RULES_COVERED));
   const trace = renderTraceability(d).split('\n');
@@ -292,7 +301,7 @@ const ctx: RenderContext = { title: 'Shop', source: 'srs.md (abc123def456)', dat
   const teamCases = renderTestCases(d, team, ctx);
   check('F11. a custom layout renders its own headers in its own order, its section headings and its name for the flows', teamCases.includes('| Case | What is checked | Setup | Actions | Pass when | Evidence | Rule | Status | Remarks |') && teamCases.includes('## Part 1: Cart') && teamCases.includes('## Part 4: Cross-area flows'));
   const teamRow = teamCases.split('\n').find((l) => l.startsWith('| CAR2 |'))!.split(' | ');
-  check('F12. the tester\'s columns are left empty and the others land under their own header', teamRow.length === 9 && teamRow[5] === '' && teamRow[6] === 'R5' && teamRow[7] === '' && teamRow[8]!.startsWith('Assumption: depends on the answer to Q2'), JSON.stringify(teamRow));
+  check('F12. the tester\'s columns are left empty and the others land under their own header', teamRow.length === 9 && teamRow[5] === '' && teamRow[6] === 'R5' && teamRow[7] === '' && teamRow[8]!.startsWith('Open question: Q2'), JSON.stringify(teamRow));
   check('F13. a questions table with no id column still shows the id the cases point at', renderTestPlan(d, team, ctx).includes('| R3 |  | Q4: Which roles count as admin? |  |'));
   check('F14. a template is found by name under .qa-core/templates of the working directory', (() => { const cwd = path.join(tmpRoot, 'proj'); fs.mkdirSync(path.join(cwd, '.qa-core', 'templates', 'team'), { recursive: true }); fs.cpSync(own, path.join(cwd, '.qa-core', 'templates', 'team'), { recursive: true }); return loadTemplate('team', { cwd }).name === 'team'; })());
 
@@ -360,7 +369,7 @@ const ctx: RenderContext = { title: 'Shop', source: 'srs.md (abc123def456)', dat
     const cases = fs.readFileSync(r.files.cases, 'utf8');
     const json = JSON.parse(fs.readFileSync(r.files.json, 'utf8')) as Record<string, any>;
     check('G10. the title comes from the file name, the source names the file and the map hash, the date is the run\'s', plan.startsWith('# Shop requirements v2 - Test Plan') && plan.includes(`Source: shop-requirements_v2.md (${srsContentHash(fs.readFileSync(srsPath)).slice(0, 12)})`) && plan.includes('Date: 2026-12-14') && titleFromFile('a/b/Checkout_flow.final.docx') === 'Checkout flow final');
-    check('G11. the data file holds the design, its rules, source, template, version and cost, call by call', json.version === 1 && json.rules.length === 6 && json.cases.length === 13 && json.questions.length === 5 && json.coverage.withCase === 5 && json.project === 'shop-example' && json.template === 'default' && json.source.file === 'shop-requirements_v2.md' && json.source.mapReused === true && typeof json.agentVersion === 'string' && json.cost.calls.length === 6 && json.cost.model === 'claude-sonnet-4-6' && Array.isArray(json.warnings) && json.warnings.length > 0);
+    check('G11. the data file holds the design, its rules, source, template, version and cost, call by call', json.version === 2 && json.rules.length === 6 && json.cases.length === 13 && json.questions.length === 5 && json.coverage.withCase === 5 && json.project === 'shop-example' && json.template === 'default' && json.source.file === 'shop-requirements_v2.md' && json.source.mapReused === true && typeof json.agentVersion === 'string' && json.cost.calls.length === 6 && json.cost.model === 'claude-sonnet-4-6' && Array.isArray(json.warnings) && json.warnings.length > 0);
     check('G12. the test account\'s password reaches none of the three files', [plan, cases, JSON.stringify(json)].every((t) => !t.includes(SECRET)) && cases.includes(CREDENTIAL_REDACTION) && JSON.stringify(json).includes(CREDENTIAL_REDACTION));
     check('G13. the ceiling is said first; the map built by the stopped run was reused: no second build, $0 for the map, and the line says reused', said[0]!.startsWith('cost ceiling: $2.00') && r.ceilingUsd === 2 && json.cost.ceilingUsd === 2 && mapBuilds === 1 && r.requirementsUsd === 0 && said[1]!.startsWith('requirements map: reused (') && said[1]!.includes('4 feature(s), 6 rule(s)'), `${mapBuilds} builds; ${said[0]} | ${said[1]}`);
     const g19 = await refusal({ ceilingUsd: 0 });
@@ -428,8 +437,102 @@ const ctx: RenderContext = { title: 'Shop', source: 'srs.md (abc123def456)', dat
   }
 }
 
+/* ─── J. what a citation is worth, and what a case may state ─── */
+{
+  // The contact feature of the Dec 15 live check: two rules that state a refusal, and one that states the accepted path.
+  const CONTACT: RequirementsMap = {
+    features: [
+      { name: 'contact', description: 'The contact form.', rules: [
+        { id: 'R13', text: 'The contact form rejects submission when the message field is empty and shows a validation message.', type: 'validation' },
+        { id: 'R14', text: 'The contact form rejects an email address without an @ sign.', type: 'validation' },
+        { id: 'R15', text: 'Sending a valid message shows a thank-you page.', type: 'behavior' },
+      ] },
+      { name: 'cart', description: 'The cart.', rules: [
+        { id: 'R6', text: 'Adding a product from its detail page increases the cart count shown in the header.', type: 'behavior' },
+      ] },
+    ],
+    roles: [],
+    truncated: false,
+  };
+  const happy = (o: Record<string, unknown> = {}): Record<string, unknown> => kase({ scenario: 'A valid email and a message are accepted', rules: ['R13', 'R14'], outcome: 'accepts', ...o });
+  const emptyMessage = kase({ scenario: 'An empty message is rejected', rules: ['R13'], outcome: 'rejects' });
+  const noAt = kase({ scenario: 'An email with no @ is rejected', rules: ['R14'], outcome: 'Rejected' });
+  const thanks = kase({ scenario: 'A valid message shows the thank-you page', rules: ['R15'], outcome: 'accepts' });
+  const cartCase = (o: Record<string, unknown> = {}): Record<string, unknown> => kase({ scenario: 'Adding a product raises the header count', rules: ['R6'], outcome: 'accepts', expected: ['Step 5: The cart count has increased by 1 compared to the value noted in Step 2.'], ...o });
+  const overview = (endToEnd: unknown[] = []): string => JSON.stringify({ description: 'A shop with a contact form and a cart.', riskOrder: ['contact', 'cart'], outOfScope: [], prerequisites: [], testData: [], endToEnd });
+  const run = async (contact: Scripted[], cart: unknown[] = [cartCase()], endToEnd: unknown[] = []): Promise<{ design: TestDesign; fake: Fake }> => {
+    const x = fake({ contact, cart: [{ text: JSON.stringify({ questions: [], cases: cart }) }], overview: [{ text: overview(endToEnd) }] });
+    return { design: (await buildTestDesign({ map: CONTACT, client: x.client })).design, fake: x };
+  };
+  const by = (design: TestDesign, start: string) => design.cases.find((c) => c.scenario.startsWith(start))!;
+
+  const words: Array<[unknown, string | undefined]> = [['accepts', 'accepts'], ['Accepted', 'accepts'], [' ACCEPTS ', 'accepts'], ['success', 'accepts'], ['positive', 'accepts'], ['happy path', 'accepts'], ['rejects', 'rejects'], ['Rejected', 'rejects'], ['refused', 'rejects'], ['error', 'rejects'], ['negative', 'rejects'], ['invalid input', 'rejects'], ['', undefined], ['mixed', undefined], [null, undefined], [undefined, undefined], [1, undefined]];
+  check('J1. the model\'s outcome word is normalized, never matched by exact string; anything else is no outcome, never a guess', words.every(([raw, want]) => outcomeOf(raw) === want), words.map(([raw, want]) => `${JSON.stringify(raw)}=${outcomeOf(raw)}/${want}`).join(' '));
+  const refusals = ['Login with a wrong password shows an error and the user stays on the login page.', 'Registration with an already used email address is rejected with an error.', 'Submitting the registration form with an empty required field shows a required-field message.', CONTACT.features[0]!.rules[0]!.text, CONTACT.features[0]!.rules[1]!.text, 'A transfer above the balance is declined.', 'Guests are not allowed to open the orders page.', 'An invalid coupon code is refused.'];
+  const none = ['The home page lists products with a name, an image and a price.', 'Changing a quantity on the cart page updates the line total.', CONTACT.features[1]!.rules[0]!.text, 'The email field is required.', 'Login is required to view orders.', 'A valid payment completes the order and no error is shown.', 'The order is saved without an error.', 'A locked account can be unlocked by an admin.'];
+  check('J2. a rule states a refusal by its own words; "required" alone, "locked" alone and "no error" do not', refusals.every(statesRefusal) && none.every((t) => !statesRefusal(t)), `${refusals.filter((t) => !statesRefusal(t)).join(' | ')} // ${none.filter(statesRefusal).join(' | ')}`);
+
+  // The live shape: a happy path cites both refusal rules beside the two cases that check them.
+  const a = await run([{ text: JSON.stringify({ questions: [], cases: [happy(), emptyMessage, noAt, thanks] }) }]);
+  const happyCase = by(a.design, 'A valid email and a message');
+  check('J3. a case that shows the system accepting does not keep its citation of a rule that states a refusal: both are dropped and said, and the case becomes an edge case', happyCase.ruleIds.length === 0 && happyCase.kind === 'edge' && happyCase.outcome === 'accepts' && ['R13', 'R14'].every((id) => a.design.warnings.some((w) => w.includes('"A valid email and a message are accepted" cited ' + id) && w.includes('states a refusal') && w.includes('dropped'))) && a.design.warnings.some((w) => w.includes('is left with no rule it checks')), JSON.stringify(a.design.warnings));
+  check('J4. the rules are still covered by the cases that show the refusal, with no follow-up call; an accepting case keeps a rule that states the accepted path', a.design.coverage.withCase === 4 && a.design.coverage.uncovered.length === 0 && a.fake.calls.filter((c) => c.followUp).length === 0 && by(a.design, 'An email with no @').outcome === 'rejects' && by(a.design, 'A valid message shows').ruleIds.join() === 'R15' && by(a.design, 'A valid message shows').kind === 'requirement', JSON.stringify(a.design.coverage));
+
+  // The dangerous shape: the happy path is the ONLY case citing R14.
+  const b = await run([
+    { text: JSON.stringify({ questions: [], cases: [happy(), emptyMessage, thanks] }) },
+    { text: JSON.stringify({ questions: [], cases: [noAt] }) },
+  ]);
+  const follow = b.fake.calls.find((c) => c.followUp);
+  check('J5. a refusal rule cited only by an accepting case is not counted as covered: it gets the one follow-up, which names it and says why, and not the rule the other case checks', Boolean(follow) && follow!.user.includes('R14 [validation]') && follow!.user.includes('shows the system accepting') && follow!.user.includes('needs a case that shows the refusal') && !follow!.user.includes('R13 [') && b.design.coverage.withCase === 4 && by(b.design, 'An email with no @').ruleIds.join() === 'R14', follow?.user);
+  const c = await run([
+    { text: JSON.stringify({ questions: [], cases: [happy(), emptyMessage, thanks] }) },
+    { text: JSON.stringify({ questions: [], cases: [happy({ scenario: 'Another valid email is accepted', rules: ['R14'] })] }) },
+  ]);
+  check('J6. when the follow-up answers with another accepting case the rule reads "no case written", never covered', c.design.coverage.withCase === 3 && c.design.coverage.uncovered.length === 1 && c.design.coverage.uncovered[0]!.id === 'R14' && c.design.coverage.uncovered[0]!.reason === 'no case written' && c.fake.calls.filter((x) => x.followUp).length === 1, JSON.stringify(c.design.coverage));
+
+  // What is not judged.
+  const e = await run([{ text: JSON.stringify({ questions: [], cases: [
+    happy({ scenario: 'No outcome stated', outcome: undefined }),
+    happy({ scenario: 'An outcome the code does not know', outcome: 'mixed' }),
+    happy({ scenario: 'A boundary beyond the rules', kind: 'edge', rules: ['R14'] }),
+    kase({ scenario: 'A refusal citing the accepted path', rules: ['R15'], outcome: 'rejects' }),
+    emptyMessage, noAt, thanks,
+  ] }) }], [cartCase()], [kase({ scenario: 'Send a message, then add a product', rules: ['R13', 'R15', 'R6'], kind: 'flow', outcome: 'accepts' })]);
+  check('J7. not judged, so the citation stays: a case with no outcome, with an unknown outcome, an edge case, a flow, and a refusing case citing a rule that states none (one direction only)', by(e.design, 'No outcome stated').ruleIds.join() === 'R13,R14' && by(e.design, 'No outcome stated').outcome === undefined && by(e.design, 'An outcome the code').ruleIds.join() === 'R13,R14' && by(e.design, 'A boundary beyond').ruleIds.join() === 'R14' && by(e.design, 'A refusal citing').ruleIds.join() === 'R15' && by(e.design, 'Send a message').ruleIds.join() === 'R13,R15,R6' && !e.design.warnings.some((w) => w.includes('states a refusal')), JSON.stringify(e.design.warnings));
+
+  // A number nothing of the case backs.
+  const loose = a.design.warnings.filter((w) => w.includes('states the number'));
+  check('J8. "increased by 1" for a rule that says "increases" is named in a note with the case id; the step references in the same sentence are not numbers', loose.length === 1 && loose[0]!.startsWith(`case ${by(a.design, 'Adding a product raises').id} ("Adding a product raises the header count") states the number 1 in its scenario or expected result`) && loose[0]!.includes('check that it is not invented'), JSON.stringify(loose));
+  const backed = await run([{ text: JSON.stringify({ questions: [], cases: [emptyMessage, noAt, thanks] }) }], [cartCase({ assumptions: ['Adding one product raises the count by exactly 1.'] })]);
+  check('J9. the same case with an assumption that holds the number gets no note', !backed.design.warnings.some((w) => w.includes('states the number')) && JSON.stringify(by(backed.design, 'Adding a product raises').assumptions) === '["Adding one product raises the count by exactly 1."]', JSON.stringify(backed.design.warnings));
+  const base = { scenario: 'A check', expected: ['Step 2: the total is 30'], steps: ['Open the cart'], prerequisites: [], assumptions: [] as string[], testData: undefined as string | undefined };
+  check('J10. a number counts as held when a cited rule, a step, a prerequisite, an assumption or the test data holds it; rule and question ids, step references and "Steps 2 to 3" are never numbers; several are listed once each',
+    unstatedNumbers(base, []).join() === '30'
+    && unstatedNumbers(base, ['The total is 30.']).length === 0
+    && unstatedNumbers({ ...base, steps: ['Type 30 in the field'] }, []).length === 0
+    && unstatedNumbers({ ...base, prerequisites: ['A cart worth 30'] }, []).length === 0
+    && unstatedNumbers({ ...base, assumptions: ['the total is 30'] }, []).length === 0
+    && unstatedNumbers({ ...base, testData: 'two items of 15, total 30' }, []).length === 0
+    && unstatedNumbers({ ...base, scenario: 'R13 and Q4 after Step 3', expected: ['Steps 2 to 3: done', 'Steps 2\u20133: done', 'Step 4 and 5: done'] }, []).length === 0
+    && unstatedNumbers({ ...base, expected: ['Step 1: 1,299.00 is shown, then 1299.00 and 7'] }, ['The price is 1,299.00']).join() === '7'
+    && unstatedNumbers({ ...base, expected: ['Step 1: 5 and 5 and 6'] }, []).join() === '5,6');
+  const edgeLoose = await run([{ text: JSON.stringify({ questions: [], cases: [emptyMessage, noAt, thanks] }) }], [cartCase({ rules: ['R6'], outcome: 'accepts' }), cartCase({ scenario: 'Adding two products raises the count by 2', kind: 'edge', expected: ['Step 7: the count is 2 higher'] })]);
+  check('J11. an edge case goes beyond the rules by definition and is not read for numbers; the requirement case beside it still is', edgeLoose.design.warnings.filter((w) => w.includes('states the number')).length === 1 && !edgeLoose.design.warnings.some((w) => w.includes('Adding two products')));
+
+  // Assumptions: a list, the old single string still read, nothing written by the code.
+  const asm = await run([{ text: JSON.stringify({ questions: [{ rule: 'R13', question: 'Which message is shown?' }], cases: [
+    kase({ scenario: 'Two assumptions', rules: ['R13'], outcome: 'rejects', assumptions: ['  The form has an **Email** field. ', 'The form has an **Email** field.', '', 'Validation runs before the page reloads.'], questions: [1] }),
+    kase({ scenario: 'The old single string', rules: ['R14'], outcome: 'rejects', assumptions: undefined, assumption: 'One reading.' }),
+    kase({ scenario: 'A question and no assumption', rules: ['R15'], outcome: 'accepts', questions: [1] }),
+  ] }) }], [cartCase({ assumptions: ['by 1'] })], [kase({ scenario: 'Send a message, then add a product', rules: ['R15', 'R6'], kind: 'flow', assumptions: ['The same visitor does both.'] })]);
+  check('J12. assumptions are a list: blanks and repeats dropped, the old single "assumption" string still read, a flow keeps its own, and a case with a question and no assumption has none', JSON.stringify(by(asm.design, 'Two assumptions').assumptions) === '["The form has an **Email** field.","Validation runs before the page reloads."]' && JSON.stringify(by(asm.design, 'The old single string').assumptions) === '["One reading."]' && JSON.stringify(by(asm.design, 'Send a message').assumptions) === '["The same visitor does both."]' && by(asm.design, 'A question and no assumption').assumptions.length === 0 && by(asm.design, 'A question and no assumption').questionIds.join() === 'Q1' && caseNotes(by(asm.design, 'A question and no assumption')) === 'Open question: Q1', JSON.stringify(asm.design.cases.map((x) => x.assumptions)));
+
+  check('J13. both prompts carry the assumption rule word for word; the feature prompt carries the outcome rule, the overview prompt the journey rule; the case shape asks for "assumptions" and "outcome"', [FEATURE_SYSTEM, OVERVIEW_SYSTEM].every((p) => p.includes(ASSUMPTION_RULE) && p.includes('"assumptions": []') && p.includes('"outcome": "accepts"') && !p.includes('"assumption":')) && FEATURE_SYSTEM.includes(OUTCOME_RULE) && OVERVIEW_SYSTEM.includes(JOURNEY_RULE) && /not that it increases by 1/.test(ASSUMPTION_RULE) && /must not appear anywhere in the case/.test(ASSUMPTION_RULE) && /does not check a rule about refusing/.test(OUTCOME_RULE) && /ONE journey a single user makes toward one goal/.test(JOURNEY_RULE) && /never join unrelated tasks/.test(JOURNEY_RULE) && /not data for a successful action no rule describes/.test(OVERVIEW_SYSTEM));
+}
+
 fs.rmSync(tmpRoot, { recursive: true, force: true });
 
 console.log(`\n${pass}/${pass + fail} checks passed.`);
 if (fail > 0) process.exit(1);
-console.log('OK: the test design is assembled, counted and ordered by the code, rule ids are normalized, every failure stops with its spend and writes nothing, every call is priced by its model, templates cannot hide questions or uncovered rules, and the command leaves the explore pipeline untouched.');
+console.log('OK: the test design is assembled, counted and ordered by the code, rule ids are normalized, every failure stops with its spend and writes nothing, every call is priced by its model, templates cannot hide questions or uncovered rules, an accepting case never covers a rule that states a refusal, an unbacked number is named, the code writes no assumption of its own, and the command leaves the explore pipeline untouched.');
