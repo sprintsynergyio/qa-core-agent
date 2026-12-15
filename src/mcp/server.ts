@@ -11,6 +11,7 @@
  *   qa_transcribe  regenerate a framework from an existing run-report.json
  *   qa_generate    single-shot user-story to spec
  *   qa_heal        re-resolve broken selectors on a live page
+ *   qa_design      requirements document to a test plan, test cases and open questions
  *
  * Plus resources for the per-host memory and recent runs.
  *
@@ -28,14 +29,17 @@
 
 import 'dotenv/config';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { generateFromStory } from '../agent/generate.js';
+import { runTestDesign } from '../agent/test-design-run.js';
+import { parseCommaSeparated } from '../agent/parse-features.js';
 import { heal } from '../cli/heal.js';
 import { runExploreRequest, runTranscribeRequest, type RunExploreOutcome } from '../server/run-explore.js';
 import {
-  exploreArgs, resumeArgs, transcribeArgs, generateArgs, healArgs,
+  exploreArgs, resumeArgs, transcribeArgs, generateArgs, healArgs, designArgs,
   exploreRequestFromToolArgs, resumeRequestFromToolArgs, srsUploadFromToolArgs,
 } from './tools.js';
 import type { ExploreRequest } from '../agent/explore-request.js';
@@ -92,6 +96,7 @@ const server = new McpServer(
       'Use qa_transcribe to regenerate the framework from an existing run-report.json without exploring again (no browser, no model call).',
       'Use qa_generate when the user gives you a user story or Jira ticket and wants a spec derived from acceptance criteria (faster, but unverified until you run it).',
       'Use qa_heal when the user has an existing spec that broke after a UI change; it re-resolves selectors against the live page.',
+      'Use qa_design when the user has a requirements document and wants a test plan, manual test cases and the questions the requirements leave open, before or without a running site (no browser; the cases are designed, not verified).',
       '',
       'Tool calls take 30-120 seconds, longer for multi-page runs. Tell the user so they understand the wait.',
       'Output is written under <project>/output/<project-slug>/<run-id>/ (run-report.json, the framework zip, checkpoint when stopped); <project-slug>/latest points at the newest completed run. The tool result includes the run summary and the reconciliation funnel.',
@@ -244,6 +249,67 @@ server.tool(
       lines.push('', '--- Patched spec ---', fs.readFileSync(result.healedPath, 'utf8'));
     }
     return { content: [{ type: 'text', text: lines.join('\n') }] };
+  },
+);
+
+/* ─────────────────────── qa_design ─────────────────────── */
+
+server.tool(
+  'qa_design',
+  'Turn a requirements document into a Test Plan, a Test Cases document and the list of questions the requirements leave open. One model call per feature, no browser, no site needed. Every test case cites the requirement it checks, and the count of requirements with a case is made by the tool, not by the model. The cases are DESIGNED, not verified against a running system; qa_explore with the same document does that.',
+  designArgs,
+  async ({ srs, srsText, url, project, template, name, features, model, ceilingUsd, rebuildSrsMap }) => {
+    const apiKey = requireApiKey();
+    // Inline text is written to a temporary file (the map cache is keyed by the bytes) and kept beside the design.
+    let tmpDir: string | null = null;
+    let srsPath: string;
+    if (srs) {
+      srsPath = path.isAbsolute(srs) ? srs : projectFile(srs);
+    } else if (srsText && srsText.trim()) {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-core-design-'));
+      srsPath = path.join(tmpDir, 'requirements.md');
+      fs.writeFileSync(srsPath, srsText);
+    } else {
+      return { content: [{ type: 'text', text: '✗ Give srs (a file path) or srsText (the requirements text).' }], isError: true };
+    }
+    log('design', path.basename(srsPath), url ?? project ?? '');
+    try {
+      const result = await runTestDesign({
+        srsPath,
+        outputRoot: projectFile('output'),
+        cwd: PROJECT_ROOT,
+        apiKey,
+        ...(url ? { url } : {}),
+        ...(project ? { project } : {}),
+        ...(template ? { template } : {}),
+        ...(name ? { title: name } : {}),
+        ...(features && features.length > 0 ? { features: features.flatMap((f) => parseCommaSeparated(f)) } : {}),
+        ...(model ? { model } : {}),
+        ...(ceilingUsd !== undefined ? { ceilingUsd } : {}),
+        rebuildMap: rebuildSrsMap ?? false,
+        onLine: (line) => log(line),
+      });
+      if (tmpDir) fs.copyFileSync(srsPath, path.join(result.dir, 'requirements.md'));
+      const text = [
+        `✓ Test plan:  ${path.relative(PROJECT_ROOT, result.files.plan)}`,
+        `✓ Test cases: ${path.relative(PROJECT_ROOT, result.files.cases)}`,
+        `  Data:       ${path.relative(PROJECT_ROOT, result.files.json)} (template: ${result.template})`,
+        '',
+        ...result.summary,
+        'Not verified against a running system. qa_explore with the same requirements does that.',
+        '',
+        '--- Test plan ---',
+        fs.readFileSync(result.files.plan, 'utf8'),
+        '--- Test cases ---',
+        fs.readFileSync(result.files.cases, 'utf8'),
+      ].join('\n');
+      return { content: [{ type: 'text', text }] };
+    } catch (err) {
+      // A stop, a template the layout rules refuse, an unknown model: the message says which, and nothing was written.
+      return { content: [{ type: 'text', text: `✗ ${(err as Error).message}` }], isError: true };
+    } finally {
+      if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   },
 );
 

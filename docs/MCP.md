@@ -1,6 +1,6 @@
 # Using QA-Core as an MCP server
 
-QA-Core ships an MCP (Model Context Protocol) server that exposes its workflows as tools: `qa_explore`, `qa_resume`, `qa_transcribe`, `qa_generate`, `qa_heal`. Once installed, you can drive QA-Core directly from Claude Desktop, Cursor, Cline, Continue, Zed, or anything else that speaks MCP.
+QA-Core ships an MCP (Model Context Protocol) server that exposes its workflows as tools: `qa_explore`, `qa_resume`, `qa_transcribe`, `qa_generate`, `qa_heal`, `qa_design`. Once installed, you can drive QA-Core directly from Claude Desktop, Cursor, Cline, Continue, Zed, or anything else that speaks MCP.
 
 ## What this unlocks
 
@@ -78,6 +78,7 @@ Open the Cline panel, then MCP Servers, then Edit configuration. Same JSON shape
 | `qa_transcribe` | Regenerate the framework and zip from an existing `run-report.json`. No browser, no model call. | 1 to 5s |
 | `qa_generate` | Single-shot user story to spec. Faster but UNVERIFIED; run it before trusting it. | 5 to 15s |
 | `qa_heal` | Open the live page an existing spec targets, probe every locator, re-resolve the broken ones (same ladder as exploration, same element confirmed). Writes fixes back, reports the rest. Deterministic, no model. | 15 to 40s |
+| `qa_design` | Read a requirements document and write a test plan, manual test cases traced to each requirement, and the questions the requirements leave open. No browser, no site. The cases are designed, not run. | 30 to 120s |
 
 ### `qa_explore` arguments
 
@@ -137,6 +138,23 @@ The setting arguments (`ceilingUsd` through `criticModel`) are applied through t
 | `specPath` | string, required | Path to the spec file (relative to project root or absolute). |
 | `baseUrl` | string | Target URL override when the spec has no absolute goto. |
 
+### `qa_design` arguments
+
+| Argument | Type | CLI | Meaning |
+|---|---|---|---|
+| `srs` | string | `--srs <file>` | Path to the requirements document (`.md`, `.txt`, `.pdf`, `.docx`). Give `srs` or `srsText`. |
+| `srsText` | string | none | The requirements text inline. Saved as `requirements.md` beside the design. Ignored when `srs` is given. |
+| `url` | string | `--url <site>` | The site the requirements describe. Its host names the project folder `qa_explore` uses for that site, so both read one requirements map and one set of rule ids. Give `url` or `project`. |
+| `project` | string | `--project <name>` | A project name, when there is no site yet. |
+| `template` | string | `--template <name or dir>` | The document layout. A folder, or a name under `.qa-core/templates/` or the shipped templates. Default `default`. |
+| `name` | string | `--name <title>` | The document title. Default: the file name in words. |
+| `features` | string[] | `--features a,b` | Design only these features of the requirements map. |
+| `model` | string | `--model <id>` (env `QA_CORE_TEST_DESIGN_MODEL`) | The model id. Default `claude-sonnet-4-6`. |
+| `ceilingUsd` | number | `--ceiling <usd>` (env `QA_CORE_TEST_DESIGN_CEILING`) | Cost ceiling for the map build plus the design. Default 2.00. A design stopped by it writes nothing. |
+| `rebuildSrsMap` | boolean, default `false` | `--rebuild-srs-map` | Read the requirements again and do not reuse the cached map. |
+
+The result holds the paths of `test-plan.md`, `test-cases.md` and `test-design.json`, the counts, every note on what was dropped or changed, the cost, and both documents as text.
+
 ### CLI options without an MCP form
 
 | CLI flag | Why |
@@ -181,6 +199,7 @@ All optional except `ANTHROPIC_API_KEY`. Sensible defaults are baked in. Every s
 | `QA_CORE_EXPLORER_MODEL` | `claude-opus-4-7` | Override the Explorer's model (older `QA_CORE_MODEL_EXPLORE` still works) |
 | `QA_CORE_CRITIC_MODEL` | `claude-sonnet-4-6` | Override the Critic's model (older `QA_CORE_MODEL_CRITIC` still works) |
 | `QA_CORE_MODEL_TRANSCRIBE` | `claude-sonnet-4-6` | Override the model used by `qa_generate` |
+| `QA_CORE_TEST_DESIGN_MODEL` | `claude-sonnet-4-6` | Override the model used by `qa_design` |
 
 ## Troubleshooting
 

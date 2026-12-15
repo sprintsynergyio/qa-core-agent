@@ -12,7 +12,7 @@ import { parseCommaSeparated } from '../agent/parse-features.js';
  * checks that the documented set covers every CLI flag with parity.
  */
 
-export const TOOL_NAMES = ['qa_explore', 'qa_resume', 'qa_transcribe', 'qa_generate', 'qa_heal'] as const;
+export const TOOL_NAMES = ['qa_explore', 'qa_resume', 'qa_transcribe', 'qa_generate', 'qa_heal', 'qa_design'] as const;
 
 const settingArgs = {
   ceilingUsd: z.number().positive().optional().describe('Per-run cost ceiling in USD (CLI: --ceiling, env QA_CORE_COST_CEILING, default 2.00). Completed scenarios are salvaged when it is hit.'),
@@ -65,12 +65,29 @@ export const healArgs = {
   baseUrl: z.string().optional().describe('Target URL override when the spec has no absolute goto.'),
 };
 
+/** qa_design (invariant 94): the test design command. Not an explore option, so no EXPLORE_FLAGS row. */
+export const designArgs = {
+  srs: z.string().optional().describe('Path to the requirements document (.md/.txt/.pdf/.docx), relative to the project root or absolute (CLI: npm run design -- --srs <file>).'),
+  srsText: z.string().optional().describe('The requirements text inline, when the client holds the text rather than a file. Saved as requirements.md beside the design. Ignored when srs is given.'),
+  url: z.string().optional().describe('The site the requirements describe. Its host names the project folder, the same one qa_explore uses for that site, so both read one requirements map and one set of rule ids (CLI: --url). Give url or project.'),
+  project: z.string().optional().describe('A project name, when there is no site yet (CLI: --project). Ignored when url is given.'),
+  template: z.string().optional().describe('The document layout: a folder, or a name under .qa-core/templates/ or the shipped templates (CLI: --template, default "default").'),
+  name: z.string().optional().describe('The document title (CLI: --name, default: the file name in words).'),
+  features: z.array(z.string()).optional().describe('Design only these features of the requirements map (CLI: --features a,b).'),
+  model: z.string().optional().describe('The model id (CLI: --model, env QA_CORE_TEST_DESIGN_MODEL, default claude-sonnet-4-6).'),
+  ceilingUsd: z.number().positive().optional().describe('Cost ceiling in USD for the map build plus the design: it stops before a model call that would start past it and writes nothing (CLI: --ceiling, env QA_CORE_TEST_DESIGN_CEILING, default 2.00).'),
+  rebuildSrsMap: z.boolean().default(false).describe('Read the requirements again instead of reusing the map cached for these bytes (CLI: --rebuild-srs-map).'),
+};
+
+export type DesignToolArgs = z.infer<z.ZodObject<typeof designArgs>>;
+
 export const TOOL_SCHEMAS: Record<(typeof TOOL_NAMES)[number], Record<string, z.ZodTypeAny>> = {
   qa_explore: exploreArgs,
   qa_resume: resumeArgs,
   qa_transcribe: transcribeArgs,
   qa_generate: generateArgs,
   qa_heal: healArgs,
+  qa_design: designArgs,
 };
 
 export type ExploreToolArgs = z.infer<z.ZodObject<typeof exploreArgs>>;
