@@ -44,6 +44,9 @@ The code does the rest, and its word is the one printed:
 - **Ids.** Case ids (a short prefix per area and a number) and question ids (Q1, Q2, ...) are assigned by the code.
 - **Requirement ids.** Whatever form the model writes (`r3`, `Rule 3`, `[R3]`) is read as R3. A citation of a requirement that does not exist is dropped and noted.
 - **Coverage.** A requirement has a test case only when a case written to check it cites it. An edge case or a cross-area flow that passes through a requirement does not count. A requirement with only a question reads `open question Qn`.
+- **What a citation is worth.** Every case says whether it shows the system accepting or refusing. A case that shows valid input being accepted does not check a requirement that states a refusal ("rejects", "shows an error", "an empty required field"), so that citation is dropped and noted. If no other case checks the requirement, it is asked for once more, and it reads `no case written` when the answer is another accepting case. Only this direction is judged, and only for requirement cases.
+- **Assumptions.** A detail a case states that the requirements do not give (an amount, which field is used, the name of a control, where something happens) is one `Assumption:` line in the notes. The code writes none itself: a case that names a question and states no assumption shows `Open question: Qn` alone.
+- **Numbers nothing backs.** A number in a case's scenario or expected results that none of its requirements, assumptions, steps, prerequisites or test data holds is named in a note with the case id. "Increases by 1" for a requirement that says "increases" is the shape. Digits only, and edge cases are not read.
 - **Order.** Areas by the model's risk order, cases by risk, a requirement case before an edge case of the same risk.
 - **What is not written.** A case with no scenario, no step or no expected result is left out and noted.
 
@@ -88,7 +91,7 @@ Plan placeholders: `title`, `description`, `source`, `date`, `summary`, `scope`,
 
 A template can rename, reorder and add blank columns. It cannot hide what a reader has to see. These are refused when the template loads:
 
-- a case table with no column for `id`, `scenario`, `steps`, `expected`, `rules` or `notes` (an assumption and the edge-case label are written in `notes`),
+- a case table with no column for `id`, `scenario`, `steps`, `expected`, `rules` or `notes` (assumptions, open questions and the edge-case label are written in `notes`),
 - a questions table with no `question` column,
 - a plan file with no `questions` or no `uncovered` placeholder,
 - an unknown column field or an unknown placeholder.
@@ -98,6 +101,7 @@ A questions table with no `id` column prints the id before the question text, be
 ## What it does not do
 
 - It does not run anything. No case here was executed against a system.
+- It does not prove that nothing was invented. The model is told to keep to the requirements' own words and to write every other detail as an assumption, and the code names a number nothing backs. A field name or a mechanism the model made up is not something the code can see. Read the cases before you hand them on.
 - It does not read Jira or Confluence, and it does not publish anywhere. It reads one file and writes three.
 - It does not update a design when a question is answered. Run it again on the updated document.
 - Case ids are not stable between two designs of the same document.
